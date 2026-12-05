@@ -1,0 +1,62 @@
+{
+  "name": "scenara-screenplay-format",
+  "version": 1,
+  "description": "US Letter, 12pt Courier at 10 characters per inch and 6 lines per inch, 1.5in left margin, 1in other margins.",
+  "page": {
+    "width": 60,
+    "linesPerPage": 55,
+    "dualColumnOffset": 31
+  },
+  "elements": {
+    "scene_heading": {
+      "indent": 0, "width": 60, "spaceBefore": 1, "uppercase": true, "align": "left",
+      "split": "never", "keepWithNext": true,
+      "onEnter": "action", "onTab": "action"
+    },
+    "action": {
+      "indent": 0, "width": 60, "spaceBefore": 1, "uppercase": false, "align": "left",
+      "split": "lines", "keepWithNext": false,
+      "onEnter": "action", "onTab": "character"
+    },
+    "character": {
+      "indent": 22, "width": 38, "spaceBefore": 1, "uppercase": true, "align": "left",
+      "split": "speech", "keepWithNext": false,
+      "onEnter": "dialogue", "onTab": "transition"
+    },
+    "parenthetical": {
+      "indent": 16, "width": 25, "spaceBefore": 0, "uppercase": false, "align": "left",
+      "split": "speech", "keepWithNext": false,
+      "onEnter": "dialogue", "onTab": "dialogue"
+    },
+    "dialogue": {
+      "indent": 10, "width": 35, "spaceBefore": 0, "uppercase": false, "align": "left",
+      "split": "speech", "keepWithNext": false,
+      "onEnter": "action", "onTab": "parenthetical"
+    },
+    "transition": {
+      "indent": 40, "width": 20, "spaceBefore": 1, "uppercase": true, "align": "right",
+      "split": "never", "keepWithNext": false,
+      "onEnter": "scene_heading", "onTab": "scene_heading"
+    },
+    "shot": {
+      "indent": 0, "width": 60, "spaceBefore": 1, "uppercase": true, "align": "left",
+      "split": "never", "keepWithNext": true,
+      "onEnter": "action", "onTab": "action"
+    }
+  },
+  "dualDialogue": {
+    "character": { "indent": 8, "width": 21, "uppercase": true, "align": "left" },
+    "parenthetical": { "indent": 3, "width": 24, "uppercase": false, "align": "left" },
+    "dialogue": { "indent": 0, "width": 28, "uppercase": false, "align": "left" }
+  },
+  "pagination": {
+    "minLinesPerSide": 2,
+    "keepWithNextLines": 2,
+    "moreMarker": "(MORE)",
+    "continuedSuffix": "(CONT'D)",
+    "noSpeechBreakAfter": ["parenthetical"]
+  },
+  "editor": {
+    "sceneHeadingPrefixes": ["INT.", "EXT.", "EST.", "INT./EXT.", "INT/EXT", "I/E"]
+  }
+}

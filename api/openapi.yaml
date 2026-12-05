@@ -1,0 +1,391 @@
+openapi: 3.1.0
+info:
+  title: SCENARA API
+  version: 1.0.0
+  description: |
+    The contract between the SCENARA frontend and its Go backend. The same
+    API is served by the desktop sidecar and by the hosted service.
+
+    Every path and method here must match the routes in
+    internal/httpapi/api.go; internal/httpapi/contract_test.go enforces it.
+
+    **Desktop sidecar.** Every request needs `Authorization: Bearer <token>`,
+    using the per-launch token the sidecar prints on start-up. A request whose
+    Origin is not on the allowlist, or whose Host is not a loopback address,
+    is rejected with 403.
+
+    **Errors.** Every failure returns an `Error` body. Clients branch on
+    `error.code`, never on `error.message`.
+servers:
+  - url: http://127.0.0.1:{port}
+    description: Desktop sidecar. The port is chosen at launch.
+    variables:
+      port:
+        default: "0"
+security:
+  - sidecarToken: []
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: Report that the backend is up, and the format versions it supports.
+      responses:
+        "200":
+          description: The backend is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/format-specs/screenplay/{version}:
+    get:
+      operationId: getScreenplayFormatSpec
+      summary: Get a published screenplay format specification.
+      description: |
+        Returns spec/screenplay-format.v{version}.json byte for byte. A
+        published version never changes, so clients may cache it forever.
+        The fields are described in spec/README.md.
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The specification.
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/screenplay/paginate:
+    post:
+      operationId: paginateScreenplay
+      summary: Lay a screenplay out into pages.
+      requestBody:
+        $ref: "#/components/requestBodies/ScreenplayRequest"
+      responses:
+        "200":
+          description: The pages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pagination"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/screenplay/statistics:
+    post:
+      operationId: screenplayStatistics
+      summary: Count pages, scenes, words, characters and locations.
+      requestBody:
+        $ref: "#/components/requestBodies/ScreenplayRequest"
+      responses:
+        "200":
+          description: The statistics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Statistics"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/screenplay/scenes:
+    post:
+      operationId: screenplayScenes
+      summary: List scenes with their numbers.
+      description: |
+        Explicit scene numbers are kept. Automatic numbers continue from the
+        leading digits of the last explicit one (after 12A comes 13).
+      requestBody:
+        $ref: "#/components/requestBodies/ScreenplayRequest"
+      responses:
+        "200":
+          description: The scenes, in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scenes]
+                properties:
+                  scenes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Scene"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/interchange/fountain/import:
+    post:
+      operationId: importFountain
+      summary: Parse Fountain text into a screenplay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text:
+                  type: string
+      responses:
+        "200":
+          description: The parsed screenplay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [screenplay]
+                properties:
+                  screenplay:
+                    $ref: "#/components/schemas/Screenplay"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/interchange/fountain/export:
+    post:
+      operationId: exportFountain
+      summary: Write a screenplay as Fountain text.
+      description: |
+        Shots are written as forced action and dialogue without a cue as
+        action, since Fountain has no other way to express them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [screenplay]
+              properties:
+                screenplay:
+                  $ref: "#/components/schemas/Screenplay"
+      responses:
+        "200":
+          description: The Fountain text.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text:
+                    type: string
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    sidecarToken:
+      type: http
+      scheme: bearer
+      description: The per-launch token printed by the desktop sidecar.
+  requestBodies:
+    ScreenplayRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [screenplay]
+            properties:
+              formatVersion:
+                type: integer
+                minimum: 1
+                description: Format rules to apply. Defaults to the current version.
+              screenplay:
+                $ref: "#/components/schemas/Screenplay"
+  responses:
+    Error:
+      description: |
+        The request failed. Status codes: 400 invalid input, 401 missing or
+        wrong token, 403 Origin or Host not allowed, 404 unknown endpoint or
+        format version, 405 wrong method, 413 body too large, 415 not JSON,
+        500 internal error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    ElementType:
+      type: string
+      enum: [scene_heading, action, character, parenthetical, dialogue, transition, shot]
+    Element:
+      type: object
+      additionalProperties: false
+      required: [type, text]
+      properties:
+        type:
+          $ref: "#/components/schemas/ElementType"
+        text:
+          type: string
+        sceneNumber:
+          type: string
+          description: Only on scene headings.
+        dual:
+          type: boolean
+          description: Only on character cues. Pairs this speech with the one before it.
+    TitleField:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+    Screenplay:
+      type: object
+      additionalProperties: false
+      required: [elements]
+      properties:
+        titlePage:
+          type: array
+          items:
+            $ref: "#/components/schemas/TitleField"
+        elements:
+          type: array
+          items:
+            $ref: "#/components/schemas/Element"
+    Placed:
+      type: object
+      required: [column, text, type, elementIndex]
+      properties:
+        column:
+          type: integer
+          description: Characters from the left text margin.
+        text:
+          type: string
+        type:
+          $ref: "#/components/schemas/ElementType"
+        elementIndex:
+          type: integer
+        synthetic:
+          type: boolean
+          description: Text the engine added, such as (MORE) and (CONT'D).
+    Page:
+      type: object
+      required: [number, rows]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        rows:
+          type: array
+          description: Printed lines. An empty row is a blank line; dual dialogue has two entries.
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/Placed"
+    Pagination:
+      type: object
+      required: [formatVersion, pages]
+      properties:
+        formatVersion:
+          type: integer
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Page"
+    CharacterStats:
+      type: object
+      required: [name, speeches, words]
+      properties:
+        name:
+          type: string
+        speeches:
+          type: integer
+        words:
+          type: integer
+    Statistics:
+      type: object
+      required:
+        - formatVersion
+        - pages
+        - scenes
+        - words
+        - interiorScenes
+        - exteriorScenes
+        - characters
+        - locations
+        - estimatedMinutes
+      properties:
+        formatVersion:
+          type: integer
+        pages:
+          type: integer
+        scenes:
+          type: integer
+        words:
+          type: integer
+        interiorScenes:
+          type: integer
+        exteriorScenes:
+          type: integer
+        characters:
+          type: array
+          description: Sorted by speeches (most first), then name.
+          items:
+            $ref: "#/components/schemas/CharacterStats"
+        locations:
+          type: array
+          items:
+            type: string
+        estimatedMinutes:
+          type: integer
+          description: About one minute per page.
+    Scene:
+      type: object
+      required: [elementIndex, number, heading]
+      properties:
+        elementIndex:
+          type: integer
+        number:
+          type: string
+        heading:
+          type: string
+    Health:
+      type: object
+      required: [status, currentFormatVersion, formatVersions]
+      properties:
+        status:
+          type: string
+          const: ok
+        currentFormatVersion:
+          type: integer
+        formatVersions:
+          type: array
+          items:
+            type: integer
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - invalid_screenplay
+        - invalid_fountain
+        - unsupported_format_version
+        - unsupported_media_type
+        - body_too_large
+        - not_found
+        - method_not_allowed
+        - unauthorized
+        - forbidden
+        - internal_error
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              $ref: "#/components/schemas/ErrorCode"
+            message:
+              type: string
+              description: For people. May change without notice.
+            requestId:
+              type: string
+              description: Matches the X-Request-Id response header. Quote it when reporting a problem.
