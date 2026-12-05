@@ -1,0 +1,434 @@
+[
+  {
+    "number": 1,
+    "rows": [
+      [
+        {
+          "column": 0,
+          "text": "INT. LIGHTHOUSE - NIGHT",
+          "type": "scene_heading",
+          "elementIndex": 0
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 1
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 1
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 1
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 2
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 2
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 2
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 3
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 3
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 3
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 4
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 4
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 4
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 5
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 5
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 5
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 6
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 6
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 6
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 7
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 7
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 7
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 8
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 8
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 8
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 9
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 9
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 9
+        }
+      ],
+      [],
+      [
+        {
+          "column": 0,
+          "text": "The storm has been building all evening. Wind rattles the",
+          "type": "action",
+          "elementIndex": 10
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "loose panes of the lighthouse and the lamp turns, steady,",
+          "type": "action",
+          "elementIndex": 10
+        }
+      ],
+      [
+        {
+          "column": 0,
+          "text": "indifferent, sweeping the black water.",
+          "type": "action",
+          "elementIndex": 10
+        }
+      ],
+      [],
+      [
+        {
+          "column": 22,
+          "text": "KEEPER (V.O.)",
+          "type": "character",
+          "elementIndex": 11
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "Every night for thirty years I have",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "climbed these stairs. One hundred",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "and twelve of them. I counted the",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "first night and I have never",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "stopped counting, not once, not",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "even the night my daughter was born",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "and I climbed them with her in my",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "arms because there was nobody else",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "to keep the light.",
+          "type": "dialogue",
+          "elementIndex": 12
+        }
+      ],
+      [
+        {
+          "column": 16,
+          "text": "(quietly)",
+          "type": "parenthetical",
+          "elementIndex": 13
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "She is grown now. She lives inland,",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [
+        {
+          "column": 22,
+          "text": "(MORE)",
+          "type": "character",
+          "elementIndex": 11,
+          "synthetic": true
+        }
+      ]
+    ]
+  },
+  {
+    "number": 2,
+    "rows": [
+      [
+        {
+          "column": 22,
+          "text": "KEEPER (V.O.) (CONT'D)",
+          "type": "character",
+          "elementIndex": 11,
+          "synthetic": true
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "where the sea is a rumour. She",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "writes to me every week and every",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "week I tell her the same thing: the",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "light is lit, the ships are safe,",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [
+        {
+          "column": 10,
+          "text": "and I am not lonely.",
+          "type": "dialogue",
+          "elementIndex": 14
+        }
+      ],
+      [],
+      [
+        {
+          "column": 53,
+          "text": "CUT TO:",
+          "type": "transition",
+          "elementIndex": 15
+        }
+      ]
+    ]
+  }
+]

@@ -29,6 +29,15 @@ Measurements are in character cells (10 per inch) and lines (6 per inch).
 
 **Width** is counted in Unicode code points, not bytes or UTF-16 units.
 
+**Whitespace** is Go's `unicode.IsSpace`: tab, line feed, vertical tab,
+form feed, carriage return, space, U+0085, U+00A0, and Unicode categories
+Zs, Zl and Zp. (U+FEFF is not whitespace. JavaScript's `trim()` differs on
+both points, so the TypeScript engine has its own helpers in
+`web/src/engine/unicode.ts`.)
+
+**Upper case** maps one code point at a time (simple case mapping). A
+character whose full mapping is several characters, such as `ß`, is kept.
+
 **Display text.** Trim surrounding whitespace. A parenthetical gets `(` and `)`
 added if missing. Uppercase elements are upper-cased.
 
@@ -37,9 +46,24 @@ are separated by runs of whitespace. Fill lines greedily, joining words with
 one space. A word longer than the width is cut into width-sized pieces. An
 empty paragraph produces one empty line.
 
-**Pagination.** See `internal/screenplay/paginate.go`. Its golden files in
-`internal/screenplay/testdata/` are the conformance fixtures the editor's
-implementation must also reproduce.
+**Pagination.** The reference is `internal/screenplay/paginate.go`;
+`web/src/engine/paginate.ts` mirrors it.
+
+### Conformance fixtures
+
+`conformance/v1/` holds what every engine must reproduce exactly:
+
+| File | What it is |
+|---|---|
+| `<name>.fountain` | Hand-written source scripts, each aimed at particular rules. |
+| `<name>.screenplay.json` | The parsed screenplay: the engines' input. |
+| `<name>.pages.json` | The expected pages, row by row. |
+| `<name>.pages.golden` | The same pages as plain text, for reading in reviews. |
+| `generated.corpus.json` | Screenplays generated from fixed seeds, with their pages, covering combinations the hand-written scripts miss. |
+
+The Go tests write these files (`go test ./internal/screenplay -update`) and
+both test suites check against them. Regenerate only for an intended layout
+change, and review the diff.
 
 ### Versioning
 

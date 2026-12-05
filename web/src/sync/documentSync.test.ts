@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { ApiError, toBase64, type Screenplay, type SyncState } from "../api/client";
+import { DocumentSync, type SyncApi, type SyncOptions, type SyncStatus } from "./documentSync";
+
+/** An in-memory stand-in for the backend's update log. */
+class FakeServer implements SyncApi {
+  log: { seq: number; data: Uint8Array }[] = [];
+  snapshot: { seqThrough: number; state: Uint8Array } | undefined;
+  projections: { seqThrough: number; screenplay: Screenplay }[] = [];
+  nextSeq = 1;
+  failAppends = 0;
+
+  async getSyncState(_id: string, after = 0): Promise<SyncState> {
+    const useSnapshot = this.snapshot && after < this.snapshot.seqThrough;
+    const from = useSnapshot ? this.snapshot!.seqThrough : after;
+    return {
+      snapshot: useSnapshot ? { seqThrough: this.snapshot!.seqThrough, state: toBase64(this.snapshot!.state), createdAt: "" } : null,
+      updates: this.log.filter((u) => u.seq > from).map((u) => ({ seq: u.seq, data: toBase64(u.data) })),
+      latestSeq: Math.max(this.snapshot?.seqThrough ?? 0, ...this.log.map((u) => u.seq), 0),
+    };
+  }
+
+  async appendUpdate(_id: string, data: Uint8Array): Promise<number> {
+    if (this.failAppends > 0) {
+      this.failAppends--;
+      throw new ApiError(0, "network_error", "offline");
+    }
+    const seq = this.nextSeq++;
+    this.log.push({ seq, data });
+    return seq;
+  }
+
+  async compact(_id: string, seqThrough: number, state: Uint8Array): Promise<void> {
+    this.snapshot = { seqThrough, state };
+    this.log = this.log.filter((u) => u.seq > seqThrough);
+  }
+
+  async putProjection(_id: string, p: { seqThrough: number; screenplay: Screenplay }): Promise<void> {
+    this.projections.push(p);
+  }
+
+  /** What a fresh client would load. */
+  async contents(): Promise<string> {
+    const sync = new DocumentSync(this, "doc", options());
+    await sync.load();
+    return sync.doc.getText("t").toString();
+  }
+}
+
+function options(overrides: Partial<SyncOptions> = {}): SyncOptions {
+  return { flushDelayMs: 100, retryDelayMs: 1_000, maxRetryDelayMs: 8_000, compactEvery: 1_000, ...overrides };
+}
+
+const type = (sync: DocumentSync, text: string) => {
+  const t = sync.doc.getText("t");
+  t.insert(t.length, text);
+};
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("DocumentSync", () => {
+  it("batches keystrokes into one update after the flush delay", async () => {
+    const server = new FakeServer();
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    type(sync, "Fade ");
+    type(sync, "in.");
+    expect(server.log).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(server.log).toHaveLength(1);
+    expect(await server.contents()).toBe("Fade in.");
+  });
+
+  it("loads existing content without sending it back", async () => {
+    const server = new FakeServer();
+    const writer = new DocumentSync(server, "doc", options());
+    await writer.load();
+    type(writer, "Hello");
+    await writer.flush();
+
+    const reader = new DocumentSync(server, "doc", options());
+    await reader.load();
+    expect(reader.doc.getText("t").toString()).toBe("Hello");
+    expect(reader.hasPendingChanges).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(server.log).toHaveLength(1);
+  });
+
+  it("keeps edits and retries with backoff while the backend fails", async () => {
+    const server = new FakeServer();
+    server.failAppends = 2;
+    const statuses: SyncStatus[] = [];
+    const sync = new DocumentSync(server, "doc", options({ onStatus: (s) => statuses.push(s) }));
+    await sync.load();
+    type(sync, "Kept");
+    await vi.advanceTimersByTimeAsync(100); // first try fails
+    expect(sync.hasPendingChanges).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000); // retry fails
+    expect(server.log).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2_000); // second retry, after doubling, succeeds
+    expect(sync.hasPendingChanges).toBe(false);
+    expect(await server.contents()).toBe("Kept");
+    expect(statuses).toEqual(["saved", "saving", "retrying", "saved"]);
+  });
+
+  it("compacts after enough updates, and new clients still see everything", async () => {
+    const server = new FakeServer();
+    const sync = new DocumentSync(server, "doc", options({ compactEvery: 3 }));
+    await sync.load();
+    for (const word of ["one ", "two ", "three ", "four"]) {
+      type(sync, word);
+      await sync.flush();
+    }
+    expect(server.snapshot?.seqThrough).toBe(3);
+    expect(server.log.map((u) => u.seq)).toEqual([4]);
+    expect(await server.contents()).toBe("one two three four");
+  });
+
+  it("does not lose another client's update when compacting", async () => {
+    const server = new FakeServer();
+    const a = new DocumentSync(server, "doc", options({ compactEvery: 2 }));
+    const b = new DocumentSync(server, "doc", options());
+    await a.load();
+    await b.load();
+    type(a, "A1 ");
+    await a.flush();
+    type(b, "B1 "); // sent between a's updates, never pulled by a
+    await b.flush();
+    type(a, "A2");
+    await a.flush(); // a compacts here
+    expect(server.snapshot).toBeDefined();
+    const text = await server.contents();
+    expect(text).toContain("A1");
+    expect(text).toContain("B1");
+    expect(text).toContain("A2");
+  });
+
+  it("sends queued edits when destroyed", async () => {
+    const server = new FakeServer();
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    type(sync, "Last words");
+    await sync.destroy();
+    expect(await server.contents()).toBe("Last words");
+  });
+
+  it("treats a newer stored projection as success", async () => {
+    const server = new FakeServer();
+    server.putProjection = async () => {
+      throw new ApiError(409, "conflict", "stale");
+    };
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    await expect(sync.saveProjection({ elements: [] }, 1)).resolves.toBeUndefined();
+  });
+
+  it("applies remote updates without echoing them", async () => {
+    const server = new FakeServer();
+    const remote = new Y.Doc();
+    remote.getText("t").insert(0, "remote");
+    server.log.push({ seq: 1, data: Y.encodeStateAsUpdate(remote) });
+    server.nextSeq = 2;
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    await sync.pull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.log).toHaveLength(1);
+    expect(sync.doc.getText("t").toString()).toBe("remote");
+  });
+});

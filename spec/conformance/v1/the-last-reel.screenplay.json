@@ -1,0 +1,212 @@
+{
+  "titlePage": [
+    {
+      "key": "Title",
+      "value": "The Last Reel"
+    },
+    {
+      "key": "Credit",
+      "value": "written by"
+    },
+    {
+      "key": "Author",
+      "value": "SCENARA test corpus"
+    }
+  ],
+  "elements": [
+    {
+      "type": "action",
+      "text": "FADE IN:"
+    },
+    {
+      "type": "scene_heading",
+      "text": "INT. PROJECTION BOOTH - NIGHT",
+      "sceneNumber": "1"
+    },
+    {
+      "type": "action",
+      "text": "A cramped booth above a shuttered cinema. Dust hangs in the beam of a single working projector. Film cans are stacked to the ceiling, each one labelled in a careful, fading hand."
+    },
+    {
+      "type": "action",
+      "text": "MAYA OKAFOR (40s, sleeves rolled, reading glasses pushed into her hair) threads the last reel with the patience of a surgeon."
+    },
+    {
+      "type": "character",
+      "text": "MAYA"
+    },
+    {
+      "type": "dialogue",
+      "text": "Forty-one years this place ran. Forty-one years and not one missed screening. Not one. Not during the blackout, not during the flood, not the winter the heating died and we sold blankets with the popcorn."
+    },
+    {
+      "type": "parenthetical",
+      "text": "(beat)"
+    },
+    {
+      "type": "dialogue",
+      "text": "And tonight nobody comes."
+    },
+    {
+      "type": "action",
+      "text": "She checks the gate. Breathes on the lens. Wipes it with the hem of her shirt."
+    },
+    {
+      "type": "character",
+      "text": "BEN (O.S.)"
+    },
+    {
+      "type": "dialogue",
+      "text": "Somebody came."
+    },
+    {
+      "type": "action",
+      "text": "Maya freezes."
+    },
+    {
+      "type": "scene_heading",
+      "text": "INT. AUDITORIUM - CONTINUOUS"
+    },
+    {
+      "type": "action",
+      "text": "Rows of torn velvet seats. In the dead centre, alone, sits BEN ADEYEMI (70s), a paper bag of sweets in his lap."
+    },
+    {
+      "type": "character",
+      "text": "BEN"
+    },
+    {
+      "type": "dialogue",
+      "text": "I always sit here. Row M. You never noticed."
+    },
+    {
+      "type": "character",
+      "text": "MAYA (V.O.)"
+    },
+    {
+      "type": "dialogue",
+      "text": "I noticed."
+    },
+    {
+      "type": "character",
+      "text": "MAYA"
+    },
+    {
+      "type": "dialogue",
+      "text": "You're late."
+    },
+    {
+      "type": "parenthetical",
+      "text": "(softer)"
+    },
+    {
+      "type": "dialogue",
+      "text": "You're never late."
+    },
+    {
+      "type": "character",
+      "text": "BEN",
+      "dual": true
+    },
+    {
+      "type": "dialogue",
+      "text": "I'm exactly on time."
+    },
+    {
+      "type": "action",
+      "text": "The house lights die. The projector clatters into life above them, and the screen floods with silver light: a countdown leader, eight, seven, six, flickering numbers that neither of them looks away from."
+    },
+    {
+      "type": "action",
+      "text": "Maya climbs down from the booth and walks the long aisle toward him. Each step leaves a print in the dust. She sits beside him, one seat apart, then moves closer."
+    },
+    {
+      "type": "action",
+      "text": "They watch. The film is old and the colour has turned, reds gone to rust and blues to grey, but the faces on the screen are still laughing, still young, still certain the evening will never end."
+    },
+    {
+      "type": "character",
+      "text": "BEN"
+    },
+    {
+      "type": "dialogue",
+      "text": "My wife and I saw this the week it opened. She hated the ending. Said it let everyone off too easily. Said real life doesn't tie a bow on anything, you just stop, mid-sentence, and someone else has to finish the thought for you."
+    },
+    {
+      "type": "parenthetical",
+      "text": "(beat)"
+    },
+    {
+      "type": "dialogue",
+      "text": "I think she'd have liked it now."
+    },
+    {
+      "type": "character",
+      "text": "MAYA"
+    },
+    {
+      "type": "dialogue",
+      "text": "Why now?"
+    },
+    {
+      "type": "character",
+      "text": "BEN"
+    },
+    {
+      "type": "dialogue",
+      "text": "Because now somebody's here to finish the thought."
+    },
+    {
+      "type": "action",
+      "text": "Maya takes a sweet from his bag without asking. He lets her."
+    },
+    {
+      "type": "scene_heading",
+      "text": "EXT. CINEMA - LATER"
+    },
+    {
+      "type": "action",
+      "text": "Rain on the marquee. Half the letters are missing. It reads: THE LA T REEL."
+    },
+    {
+      "type": "action",
+      "text": "Ben pulls his collar up. Maya locks the doors behind them, then stops, the key still in the lock."
+    },
+    {
+      "type": "character",
+      "text": "MAYA"
+    },
+    {
+      "type": "dialogue",
+      "text": "Same time next week?"
+    },
+    {
+      "type": "character",
+      "text": "BEN"
+    },
+    {
+      "type": "dialogue",
+      "text": "Row M."
+    },
+    {
+      "type": "action",
+      "text": "He walks off into the rain. She watches until he turns the corner, then pockets the key."
+    },
+    {
+      "type": "transition",
+      "text": "SMASH CUT TO:"
+    },
+    {
+      "type": "scene_heading",
+      "text": "INT. PROJECTION BOOTH - NIGHT"
+    },
+    {
+      "type": "action",
+      "text": "The projector, dark. Maya's hand on the switch."
+    },
+    {
+      "type": "transition",
+      "text": "FADE OUT."
+    }
+  ]
+}
