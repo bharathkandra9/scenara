@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -58,7 +59,10 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	// the browser that started the sign-in.
 	s.setCookie(w, s.loginCookieName(), state, s.cfg.LoginTTL)
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	// prompt=select_account (standard OpenID Connect) lets people choose
+	// which of their accounts to use, such as work rather than personal.
+	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier),
+		oauth2.SetAuthURLParam("prompt", "select_account")), http.StatusFound)
 }
 
 // callback finishes a sign-in: it checks the provider's answer, records
@@ -161,7 +165,20 @@ func (s *Service) identify(r *http.Request, code string, login Login) (Identity,
 	if s.cfg.RequireVerifiedEmail && (c.EmailVerified == nil || !*c.EmailVerified) {
 		return Identity{}, refusedError{"email not verified", "Verify your email address with the identity provider, then sign in again."}
 	}
+	if !s.domainAllowed(email) {
+		return Identity{}, refusedError{"email domain not allowed",
+			"This SCENARA is for accounts at " + strings.Join(s.cfg.AllowedEmailDomains, ", ") + ". Sign in with your work account."}
+	}
 	return Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Email: email, Name: displayName(c, email)}, nil
+}
+
+// domainAllowed reports whether an email's domain may sign in.
+func (s *Service) domainAllowed(email string) bool {
+	if len(s.cfg.AllowedEmailDomains) == 0 {
+		return true
+	}
+	at := strings.LastIndexByte(email, '@')
+	return at >= 0 && slices.Contains(s.cfg.AllowedEmailDomains, strings.ToLower(email[at+1:]))
 }
 
 // logout ends the session. It only accepts requests from this site, so
@@ -223,11 +240,29 @@ func truncate(s string, n int) string {
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>SCENARA</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#222}</style>
-</head><body><h1>SCENARA</h1><p>{{.Message}}</p>
-<p><a href="{{.Login}}">Sign in again</a> · <a href="/">Home</a></p></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Couldn't sign you in · SCENARA</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--fg:#1d1f24;--muted:#5f636c;--border:#e3e3df;--strong:#d0d0cb;--accent:#4353c9;--accent-h:#3746b3;--danger-bg:#fcecea;--danger:#c4372b}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#1e2024;--fg:#ececea;--muted:#a3a6ad;--border:#2c2e33;--strong:#3a3d43;--accent:#6474e5;--accent-h:#7584ee;--danger-bg:rgb(229 88 75/.14);--danger:#e5584b}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{width:min(26rem,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgb(16 18 24/.08);padding:1.75rem}
+.brand{display:flex;align-items:center;gap:.5rem;font-weight:600;letter-spacing:.08em;font-size:13px;margin-bottom:1.5rem}
+.mark{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--fg);color:var(--card);letter-spacing:0}
+.icon{display:grid;place-items:center;width:36px;height:36px;border-radius:999px;background:var(--danger-bg);color:var(--danger);font-weight:700;margin-bottom:.75rem}
+h1{font-size:18px;margin:0 0 .375rem}p{margin:0;color:var(--muted)}
+.actions{display:flex;gap:.5rem;margin-top:1.5rem}
+a{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 1rem;border-radius:6px;font-weight:500;text-decoration:none}
+.primary{background:var(--accent);color:#fff}.primary:hover{background:var(--accent-h)}
+.secondary{border:1px solid var(--strong);color:var(--fg)}
+</style></head>
+<body><main>
+<div class="brand"><span class="mark">S</span>SCENARA</div>
+<div class="icon" aria-hidden="true">!</div>
+<h1>Couldn't sign you in</h1>
+<p>{{.Message}}</p>
+<div class="actions"><a class="primary" href="{{.Login}}">Try again</a><a class="secondary" href="/">Back to SCENARA</a></div>
+</main></body></html>
 `))
 
 // page shows a short message to a person whose sign-in did not complete.

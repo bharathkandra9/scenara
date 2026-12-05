@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bharathkandra9/scenara/internal/auth"
 	"github.com/bharathkandra9/scenara/internal/envconfig"
 )
 
@@ -26,6 +27,8 @@ const (
 	EnvOIDCClientSecretFile   = "SCENARA_SERVER_OIDC_CLIENT_SECRET_FILE"
 	EnvOIDCScopes             = "SCENARA_SERVER_OIDC_SCOPES"
 	EnvOIDCTimeout            = "SCENARA_SERVER_OIDC_TIMEOUT"
+	EnvOIDCProviderName       = "SCENARA_SERVER_OIDC_PROVIDER_NAME"
+	EnvAllowedEmailDomains    = "SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS"
 	EnvRequireVerifiedEmail   = "SCENARA_SERVER_REQUIRE_VERIFIED_EMAIL"
 	EnvSessionTTL             = "SCENARA_SERVER_SESSION_TTL"
 	EnvLoginTTL               = "SCENARA_SERVER_LOGIN_TTL"
@@ -57,11 +60,17 @@ type Config struct {
 	// Migrate applies pending database migrations at start-up.
 	Migrate bool
 
-	OIDCIssuer           string
-	OIDCClientID         string
-	OIDCClientSecret     string
-	OIDCScopes           []string
-	OIDCTimeout          time.Duration
+	OIDCIssuer       string
+	OIDCClientID     string
+	OIDCClientSecret string
+	OIDCScopes       []string
+	OIDCTimeout      time.Duration
+	// OIDCProviderName is what the sign-in button calls the provider, such
+	// as "Google". Optional.
+	OIDCProviderName string
+	// AllowedEmailDomains limits sign-in to these email domains. Empty
+	// allows any; set it when the provider is public, like Google.
+	AllowedEmailDomains  []string
 	RequireVerifiedEmail bool
 	SessionTTL           time.Duration
 	LoginTTL             time.Duration
@@ -103,6 +112,7 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		OIDCClientID:           r.Str(EnvOIDCClientID, ""),
 		OIDCScopes:             strings.Fields(r.Str(EnvOIDCScopes, "openid email profile")),
 		OIDCTimeout:            r.Duration(EnvOIDCTimeout, 10*time.Second),
+		OIDCProviderName:       r.Str(EnvOIDCProviderName, ""),
 		RequireVerifiedEmail:   r.Bool(EnvRequireVerifiedEmail, true),
 		SessionTTL:             r.Duration(EnvSessionTTL, 7*24*time.Hour),
 		LoginTTL:               r.Duration(EnvLoginTTL, 10*time.Minute),
@@ -118,6 +128,9 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		LiveMaxDuration:        r.Duration(EnvLiveMaxDuration, time.Hour),
 		NotifyMaxBackoff:       r.Duration(EnvNotifyMaxBackoff, 30*time.Second),
 		LogLevel:               r.Level(EnvLogLevel, slog.LevelInfo),
+	}
+	for _, d := range r.List(EnvAllowedEmailDomains) {
+		cfg.AllowedEmailDomains = append(cfg.AllowedEmailDomains, strings.ToLower(strings.TrimPrefix(d, "@")))
 	}
 	cfg.PublicURL = publicURL(r, r.Str(EnvPublicURL, ""))
 	cfg.OIDCClientSecret = clientSecret(r, readFile)
@@ -179,6 +192,14 @@ func (c *Config) validate() error {
 	}
 	if c.OIDCClientID == "" {
 		errs = append(errs, fmt.Errorf("%s is required", EnvOIDCClientID))
+	}
+	for _, d := range c.AllowedEmailDomains {
+		if !auth.ValidDomain(d) {
+			errs = append(errs, fmt.Errorf("%s: %q is not a domain such as example.com", EnvAllowedEmailDomains, d))
+		}
+	}
+	if len(c.OIDCProviderName) > 40 {
+		errs = append(errs, fmt.Errorf("%s must be at most 40 characters", EnvOIDCProviderName))
 	}
 	if !slices.Contains(c.OIDCScopes, "openid") || !slices.Contains(c.OIDCScopes, "email") {
 		errs = append(errs, fmt.Errorf(`%s must include "openid" and "email"`, EnvOIDCScopes))

@@ -505,6 +505,11 @@ export interface components {
             accounts: boolean;
             /** @description Whether `GET /documents/{documentId}/live` is offered. */
             live: boolean;
+            /**
+             * @description Where people sign in, such as `Google`, for the sign-in button.
+             *     Absent when the server does not name its provider.
+             */
+            signInProvider?: string;
         };
         LiveMessage: {
             /**

@@ -36,6 +36,9 @@ type Options struct {
 	// Identity reports the signed-in user, for GET /me. Optional: nil on
 	// deployments without accounts.
 	Identity func(context.Context) (Identity, bool)
+	// SignInProvider names the identity provider for GET /me, such as
+	// "Google", so the sign-in page can say where people sign in. Optional.
+	SignInProvider string
 	// Live enables GET /documents/{id}/live. Optional.
 	Live *LiveOptions
 }
@@ -65,6 +68,7 @@ type api struct {
 	logger    *slog.Logger
 	workspace *workspace.Service
 	identity  func(context.Context) (Identity, bool)
+	provider  string
 	live      *liveConfig // nil when live announcements are off
 	// rules holds every published format version, loaded once at start-up.
 	rules map[int]*screenplay.Rules
@@ -124,7 +128,7 @@ func New(opts Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &api{logger: opts.Logger, workspace: opts.Workspace, identity: opts.Identity, rules: rules}
+	a := &api{logger: opts.Logger, workspace: opts.Workspace, identity: opts.Identity, provider: opts.SignInProvider, rules: rules}
 	if l := opts.Live; l != nil {
 		if l.Hub == nil || l.PingInterval <= 0 || l.MaxDuration <= 0 {
 			return nil, fmt.Errorf("%w: Live needs a Hub, a PingInterval and a MaxDuration", ErrInvalidOptions)

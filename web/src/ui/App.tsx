@@ -68,7 +68,7 @@ export function App({ api, platform }: AppProps) {
       </main>
     );
   }
-  if (me.value.accounts && !me.value.user) return <SignInPage platform={platform} />;
+  if (me.value.accounts && !me.value.user) return <SignInPage platform={platform} provider={me.value.signInProvider} />;
 
   return (
     <AppProvider api={api} platform={platform} me={me.value} showShortcuts={showShortcuts}>

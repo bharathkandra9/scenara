@@ -22,6 +22,9 @@ type meResponse struct {
 	Accounts bool `json:"accounts"`
 	// Live says whether /documents/{id}/live is available.
 	Live bool `json:"live"`
+	// SignInProvider names where people sign in, such as "Google". Empty
+	// when not configured, and on the desktop.
+	SignInProvider string `json:"signInProvider,omitempty"`
 }
 
 type membersResponse struct {
@@ -34,7 +37,7 @@ type setMemberRequest struct {
 }
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) error {
-	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil}
+	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil, SignInProvider: a.provider}
 	if a.identity != nil {
 		if id, ok := a.identity(r.Context()); ok {
 			resp.User = &id

@@ -19,6 +19,11 @@
 .btn-secondary:hover:not(:disabled) { background: var(--bg-subtle); }
 .btn-ghost { background: transparent; color: var(--fg-muted); }
 .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
+/* Google's sign-in button: neutral surface, the G mark, Roboto-like weight (Google branding guidelines). */
+.btn-google { background: #fff; color: #1f1f1f; border-color: #747775; gap: var(--space-3); }
+.btn-google:hover:not(:disabled) { background: #f2f2f2; }
+[data-theme="dark"] .btn-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+[data-theme="dark"] .btn-google:hover:not(:disabled) { background: #1f1f20; }
 .btn-danger { background: var(--danger); color: #fff; box-shadow: var(--shadow-sm); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
 

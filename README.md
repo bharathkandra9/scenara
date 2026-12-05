@@ -51,6 +51,17 @@ web app at http://localhost:1420. To use your own PostgreSQL instead, set
 `SCENARA_DEV_DATABASE_URL`. `docker compose down` stops the database;
 `docker compose down -v` also deletes its data.
 
+To sign in with Google instead of the test provider, create an OAuth client
+("Web application") in the Google Cloud console with
+`http://localhost:1420/auth/callback` as an authorised redirect URI, and put
+its credentials in `.env.local` at the repository root (it is git-ignored):
+
+```sh
+SCENARA_DEV_GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+SCENARA_DEV_GOOGLE_CLIENT_SECRET=...
+SCENARA_DEV_ALLOWED_EMAIL_DOMAINS=example.com   # optional: only these domains may sign in
+```
+
 ## Running the hosted service
 
 ```sh
@@ -64,7 +75,11 @@ go run ./cmd/scenara-server
 ```
 
 Register `<public URL>/auth/callback` as the redirect URI with the
-provider. Migrations run at start-up unless `SCENARA_SERVER_MIGRATE=false`.
+provider. For Google, use `https://accounts.google.com` as the issuer, set
+`SCENARA_SERVER_OIDC_PROVIDER_NAME=Google` so the sign-in page shows a
+"Continue with Google" button, and set `SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS`
+(comma-separated) so only your organisation's accounts can sign in: anyone
+with a Google account can otherwise get through. Migrations run at start-up unless `SCENARA_SERVER_MIGRATE=false`.
 Put TLS in front of it. Every variable and its default is in
 `internal/server/config.go`.
 

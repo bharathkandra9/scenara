@@ -348,6 +348,35 @@ func TestProviderRefusal(t *testing.T) {
 	}
 }
 
+func TestAllowedEmailDomains(t *testing.T) {
+	s := newSite(t, func(c *Config) { c.AllowedEmailDomains = []string{"studio.example", "example.com"} })
+	if resp := s.signIn(t, browser(t), "/"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("allowed domain: status %d", resp.StatusCode) // ana@example.com
+	}
+	s.claims = oidctest.Claims{Subject: "e", Email: "Eve@Gmail.com", EmailVerified: true, Name: "Eve"}
+	c := browser(t)
+	resp := s.signIn(t, c, "/")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("other domain: status %d", resp.StatusCode)
+	}
+	if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
+		t.Errorf("other domain signed in anyway: %d", status)
+	}
+	s.claims = oidctest.Claims{Subject: "f", Email: "Fay@STUDIO.example", EmailVerified: true, Name: "Fay"}
+	if resp := s.signIn(t, browser(t), "/"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("domain in another case: status %d", resp.StatusCode)
+	}
+}
+
+func TestLoginAsksToChooseAnAccount(t *testing.T) {
+	s := newSite(t, nil)
+	resp := get(t, browser(t), s.url+LoginPath)
+	u, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || u.Query().Get("prompt") != "select_account" {
+		t.Errorf("authorize URL %q has no prompt=select_account", resp.Header.Get("Location"))
+	}
+}
+
 func TestUnverifiedEmailAllowedWhenConfigured(t *testing.T) {
 	s := newSite(t, func(c *Config) { c.RequireVerifiedEmail = false })
 	s.claims.EmailVerified = false
@@ -491,6 +520,9 @@ func TestConfigIsValidated(t *testing.T) {
 		"no session TTL":    func(c *Config) { c.SessionTTL = 0 },
 		"client no timeout": func(c *Config) { c.HTTPClient = &http.Client{} },
 		"no clock":          func(c *Config) { c.Now = nil },
+		"bad domain":        func(c *Config) { c.AllowedEmailDomains = []string{"@example.com"} },
+		"upper-case domain": func(c *Config) { c.AllowedEmailDomains = []string{"Example.com"} },
+		"bare name":         func(c *Config) { c.AllowedEmailDomains = []string{"localhost"} },
 	} {
 		c := valid
 		edit(&c)
