@@ -1,0 +1,94 @@
+{
+  "titlePage": [
+    {
+      "key": "Title",
+      "value": "Page Break Rules"
+    },
+    {
+      "key": "Author",
+      "value": "SCENARA test suite"
+    }
+  ],
+  "elements": [
+    {
+      "type": "scene_heading",
+      "text": "INT. ARCHIVE - NIGHT"
+    },
+    {
+      "type": "action",
+      "text": "Shelf 1. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 2. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 3. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 4. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 5. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 6. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 7. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 8. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 9. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 10. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "action",
+      "text": "Shelf 11. Reels stacked to the ceiling, labels faded past reading, dust thick as felt on every can."
+    },
+    {
+      "type": "scene_heading",
+      "text": "EXT. LOADING DOCK - CONTINUOUS"
+    },
+    {
+      "type": "action",
+      "text": "Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof. Rain hammers the corrugated roof."
+    },
+    {
+      "type": "character",
+      "text": "NADIA"
+    },
+    {
+      "type": "parenthetical",
+      "text": "(under her breath)"
+    },
+    {
+      "type": "dialogue",
+      "text": "Every reel in this building is a story nobody finished. Somebody has to sit with them. Somebody has to watch until the end, even when the end never comes, even when the projector jams and the film burns white."
+    },
+    {
+      "type": "transition",
+      "text": "SMASH CUT TO:"
+    },
+    {
+      "type": "scene_heading",
+      "text": "INT. PROJECTION BOOTH - DAY"
+    },
+    {
+      "type": "action",
+      "text": "Silence."
+    }
+  ]
+}

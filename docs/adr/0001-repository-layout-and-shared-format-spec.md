@@ -62,6 +62,12 @@ boundaries before building either application (Section 5).
   API needs. chi was approved, but adding it would bring no capability the
   standard library lacks. Revisit if routing needs outgrow `ServeMux`.
 
+- **2026-12-06, fixtures.** The conformance fixtures moved from
+  `internal/screenplay/testdata/` to `spec/conformance/v1/`, next to the
+  rules they test, with JSON input and output so the TypeScript engine can
+  read them. A generated corpus was added because the hand-written scripts
+  let real pagination bugs through (ADR 0004).
+
 ## Open decisions
 
 - **Sync and collaboration model (Section 2.8).** Decided in

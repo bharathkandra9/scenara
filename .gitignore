@@ -1,1 +1,11 @@
+# Local sidecar data (README "Running the sidecar")
 .data/
+
+# JavaScript
+node_modules/
+web/dist/
+
+# Tauri
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/
