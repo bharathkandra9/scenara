@@ -69,7 +69,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 	handler, err := httpapi.New(httpapi.Options{
 		Logger:       logger,
 		MaxBodyBytes: cfg.MaxBodyBytes,
-		Workspace:    workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now),
+		Workspace:    workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now}),
 		Guard:        guard(token, cfg.AllowedOrigins, logger),
 	})
 	if err != nil {

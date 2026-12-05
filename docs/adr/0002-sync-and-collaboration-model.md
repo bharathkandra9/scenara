@@ -46,6 +46,10 @@ directly.
    update log in SQLite, so linking a project to the hosted service is a
    matter of exchanging updates.
 
+   *Amended by ADR 0005:* the hosted service announces new updates over
+   WebSocket and clients fetch them over HTTP, instead of relaying
+   y-protocols messages.
+
 5. **Server-side features read a derived snapshot (provisional).** The Go
    domain engine works on `screenplay.Screenplay`, not on Yjs data, and there
    is no mature Go Yjs implementation. So the client derives a

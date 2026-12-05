@@ -170,3 +170,45 @@ describe("DocumentSync", () => {
     expect(sync.doc.getText("t").toString()).toBe("remote");
   });
 });
+
+describe("DocumentSync.catchUp", () => {
+  it("applies another client's updates when told about them", async () => {
+    const server = new FakeServer();
+    const writer = new DocumentSync(server, "doc", options());
+    const reader = new DocumentSync(server, "doc", options());
+    await writer.load();
+    await reader.load();
+    type(writer, "INT. BOOTH");
+    await writer.flush();
+    await reader.catchUp(server.nextSeq - 1);
+    expect(reader.doc.getText("t").toString()).toBe("INT. BOOTH");
+  });
+
+  it("ignores announcements of updates it already has", async () => {
+    const server = new FakeServer();
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    const fetch = vi.spyOn(server, "getSyncState");
+    await sync.catchUp(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("folds a burst of announcements into one extra pull", async () => {
+    const server = new FakeServer();
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    let release!: () => void;
+    const original = server.getSyncState.bind(server);
+    const fetch = vi.spyOn(server, "getSyncState").mockImplementation(async (id, after) => {
+      if (fetch.mock.calls.length === 1) await new Promise<void>((r) => (release = r));
+      return original(id, after);
+    });
+    const first = sync.catchUp();
+    void sync.catchUp();
+    void sync.catchUp();
+    void sync.catchUp();
+    release();
+    await first;
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  });
+});

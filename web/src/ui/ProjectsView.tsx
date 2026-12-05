@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
+import { roleLabels } from "./MembersPanel";
 import { TitleForm } from "./TitleForm";
 import { errorMessage, useAsync } from "./useAsync";
 
@@ -35,9 +36,12 @@ export function ProjectsView({ api, onOpen }: { api: ApiClient; onOpen: (project
             <li key={p.id}>
               <button className="item-open" onClick={() => onOpen(p.id)}>
                 <span className="item-title">{p.title}</span>
-                <span className="muted">Updated {new Date(p.updatedAt).toLocaleString()}</span>
+                <span className="muted">
+                  {p.role && p.role !== "owner" && <>{roleLabels[p.role]} · </>}
+                  Updated {new Date(p.updatedAt).toLocaleString()}
+                </span>
               </button>
-              {confirmDelete === p.id ? (
+              {p.role !== "owner" ? null : confirmDelete === p.id ? (
                 <span className="confirm">
                   Delete this project and all its documents?
                   <button className="danger" onClick={() => run(() => api.deleteProject(p.id))}>Delete</button>

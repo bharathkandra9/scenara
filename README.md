@@ -20,12 +20,18 @@ Foundation stage. What exists:
 | `internal/httpapi` | The HTTP API shared by the desktop sidecar and the hosted service. |
 | `internal/workspace` | Projects, documents and document sync: the application layer (ADR 0002). |
 | `internal/storage/sqlite` | The SQLite store for the desktop: goose migrations and sqlc queries (ADR 0003). |
+| `internal/storage/postgres` | The PostgreSQL store for the hosted service: workspace, members, accounts, update announcements (ADR 0005). |
+| `internal/workspace/storetest` | The test suite both stores must pass. |
+| `internal/auth` | Sign-in through an OpenID Connect provider, and sessions (ADR 0005). |
+| `internal/live` | Fans update announcements out to clients watching a document. |
+| `internal/server`, `cmd/scenara-server` | The hosted service: web app, API, sign-in and live updates. |
+| `cmd/scenara-dev-idp` | A sign-in provider for local development only. |
 | `internal/sidecar`, `cmd/scenara-sidecar` | The desktop sidecar: loopback only, per-launch token, Origin and Host checks, exits when the shell does. |
 | `web/` | The React frontend for desktop and web: editor, TypeScript formatting engine, sync client, platform adapters (ADR 0004). |
 | `desktop/` | The Tauri 2 shell: starts the sidecar and hosts the frontend. |
 
-Not started: the hosted service and its PostgreSQL store, live
-collaboration over WebSocket, and signed release builds.
+Not started: signed release builds, deployment, syncing desktop projects
+to the hosted service, and live presence (who else is in a document).
 
 ## Running the app
 
@@ -35,7 +41,26 @@ Needs Go, Node 24 with pnpm, and Rust.
 pnpm install
 pnpm dev:desktop                 # the desktop app (builds the sidecar first)
 pnpm --dir web dev:sidecar       # the frontend in a browser, against a local sidecar
+SCENARA_DEV_DATABASE_URL=postgres://localhost/scenara_dev \
+  pnpm --dir web dev:server      # the hosted service locally, with a test sign-in provider
 ```
+
+## Running the hosted service
+
+```sh
+SCENARA_SERVER_PUBLIC_URL=https://scenara.example.com \
+SCENARA_SERVER_DATABASE_URL=postgres://... \
+SCENARA_SERVER_OIDC_ISSUER=https://accounts.example.com \
+SCENARA_SERVER_OIDC_CLIENT_ID=scenara \
+SCENARA_SERVER_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc \
+SCENARA_SERVER_WEB_DIR="$PWD/web/dist" \
+go run ./cmd/scenara-server
+```
+
+Register `<public URL>/auth/callback` as the redirect URI with the
+provider. Migrations run at start-up unless `SCENARA_SERVER_MIGRATE=false`.
+Put TLS in front of it. Every variable and its default is in
+`internal/server/config.go`.
 
 ## Running the sidecar
 
@@ -62,11 +87,12 @@ gofmt -l .                       # must print nothing
 go vet ./...
 go build ./...
 go test -race ./...
+SCENARA_TEST_DATABASE_URL=postgres://localhost/scenara_test go test -race ./internal/storage/postgres ./internal/server
 govulncheck ./...
 staticcheck ./...
 go test ./internal/screenplay -update   # regenerate spec/conformance after an intended layout change
 go test ./internal/interchange/fountain -run '^$' -fuzz FuzzParseFormat -fuzztime 60s
-sqlc generate                    # after changing a migration or a query in internal/storage/sqlite
+sqlc generate                    # after changing a migration or a query in either store
 ```
 
 Frontend and shell:

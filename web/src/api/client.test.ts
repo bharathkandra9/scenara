@@ -36,6 +36,23 @@ describe("ApiClient", () => {
   });
 });
 
+describe("ApiClient sharing", () => {
+  it("adds a member by email and role", async () => {
+    let seen: { path: string; init: RequestInit | undefined } | undefined;
+    const client = new ApiClient({
+      fetch: async (path, init) => {
+        seen = { path, init };
+        return new Response(JSON.stringify({ userId: "u", email: "ben@example.com", name: "Ben", role: "editor" }), { status: 200 });
+      },
+    });
+    const member = await client.setMember("p/1", "ben@example.com", "editor");
+    expect(member.role).toBe("editor");
+    expect(seen?.path).toBe("/api/v1/projects/p%2F1/members");
+    expect(seen?.init?.method).toBe("POST");
+    expect(JSON.parse(String(seen?.init?.body))).toEqual({ email: "ben@example.com", role: "editor" });
+  });
+});
+
 describe("base64", () => {
   it("round-trips bytes, including large buffers", () => {
     const bytes = new Uint8Array(100_000).map((_, i) => i % 256);

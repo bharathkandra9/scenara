@@ -12,7 +12,20 @@ info:
     **Desktop sidecar.** Every request needs `Authorization: Bearer <token>`,
     using the per-launch token the sidecar prints on start-up. A request whose
     Origin is not on the allowlist, or whose Host is not a loopback address,
-    is rejected with 403.
+    is rejected with 403. The desktop has one user and no accounts, so the
+    member endpoints answer 404 and `/me` reports `accounts: false`.
+
+    **Hosted service.** The web app is served from the same origin as the
+    API. Requests carry the session cookie set by signing in (`/auth/login`,
+    an OpenID Connect redirect flow outside this API). Without a session,
+    every endpoint except `/health`, `/me` and `/format-specs` answers 401.
+    Requests that change data must come from the site itself (their
+    `Origin` is checked) or they are rejected with 403.
+
+    **Roles.** Each project member is a `viewer` (read), an `editor` (also
+    write documents) or an `owner` (also rename or delete the project and
+    manage members). An action the caller's role does not allow answers
+    403; a project or document the caller is not a member of answers 404.
 
     **Errors.** Every failure returns an `Error` body. Clients branch on
     `error.code`, never on `error.message`.
@@ -22,8 +35,11 @@ servers:
     variables:
       port:
         default: "0"
+  - url: /
+    description: Hosted service, on the web app's own origin.
 security:
   - sidecarToken: []
+  - session: []
 paths:
   /api/v1/health:
     get:
@@ -36,6 +52,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: Who is signed in, and what this server offers.
+      security: []
+      responses:
+        "200":
+          description: The caller and the server's capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/format-specs/screenplay/{version}:
@@ -245,6 +275,75 @@ paths:
           description: Deleted.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/members:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listMembers
+      summary: List a project's members, by email. Any member may.
+      responses:
+        "200":
+          description: The members.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: setMember
+      summary: Add a member, or change a member's role. Owners only.
+      description: |
+        The person is found by email, ignoring case, and must have signed
+        in at least once; otherwise 404. A change that would leave the
+        project without an owner answers 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                role:
+                  $ref: "#/components/schemas/Role"
+      responses:
+        "200":
+          description: The member as now stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/members/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: removeMember
+      summary: Remove a member. Owners may remove anyone; members may remove themselves.
+      description: Removing the last owner answers 400.
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectId}/documents:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -383,6 +482,32 @@ paths:
                     format: int64
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/documents/{documentId}/live:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      operationId: watchDocument
+      summary: Hear about a document's new updates as they arrive (WebSocket).
+      description: |
+        Upgrades to a WebSocket. The server sends `LiveMessage` objects as
+        JSON text frames; the client sends nothing. On each message, and on
+        connecting, fetch `GET /updates` after your cursor. The messages
+        carry no document data, so a missed one only delays catching up.
+
+        The server closes the connection with code 4000 when it has been
+        open for the server's maximum duration, and 1008 when the caller
+        loses access. Reconnect after 4000 and after network failures, with
+        backoff. Answers 404 where live updates are not offered (the
+        desktop sidecar).
+      responses:
+        "101":
+          description: Switching to the WebSocket protocol.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveMessage"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/documents/{documentId}/snapshot:
     parameters:
       - $ref: "#/components/parameters/DocumentId"
@@ -486,6 +611,14 @@ components:
       type: http
       scheme: bearer
       description: The per-launch token printed by the desktop sidecar.
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-scenara_session
+      description: |
+        The hosted service's session cookie, set by signing in. Named
+        `scenara_session` when the service runs over plain HTTP in
+        development.
   requestBodies:
     Title:
       required: true
@@ -517,10 +650,12 @@ components:
     Error:
       description: |
         The request failed. Status codes: 400 invalid input, 401 missing or
-        wrong token, 403 Origin or Host not allowed, 404 unknown endpoint or
-        format version, project or document, 405 wrong method, 409 stale
-        snapshot or projection, 413 body too large, 415 wrong media type,
-        500 internal error.
+        wrong token, or not signed in, 403 Origin or Host not allowed, or
+        the caller's role does not allow the action, 404 unknown endpoint or
+        format version, or a project or document that does not exist or the
+        caller is not a member of, 405 wrong method, 409 stale snapshot or
+        projection, 413 body too large, 415 wrong media type, 500 internal
+        error.
       content:
         application/json:
           schema:
@@ -696,6 +831,69 @@ components:
         updatedAt:
           type: string
           format: date-time
+        role:
+          $ref: "#/components/schemas/Role"
+    Role:
+      type: string
+      enum: [viewer, editor, owner]
+      description: |
+        The caller's role in a project. The desktop's single user is always
+        `owner`.
+    Member:
+      type: object
+      required: [userId, email, name, role]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+    User:
+      type: object
+      required: [id, email, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+    Me:
+      type: object
+      required: [user, accounts, live]
+      properties:
+        user:
+          description: The signed-in user. Null when nobody is, and always on the desktop.
+          oneOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+        accounts:
+          type: boolean
+          description: |
+            Whether this server has accounts. If true and `user` is null,
+            send the user to `/auth/login?returnTo=<path>` to sign in.
+        live:
+          type: boolean
+          description: Whether `GET /documents/{documentId}/live` is offered.
+    LiveMessage:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [updated, resync]
+          description: |
+            `updated`: updates up to `latestSeq` exist. `resync`: some
+            announcements may have been lost. Either way, fetch updates
+            after your cursor.
+        latestSeq:
+          type: integer
+          format: int64
     DocumentKind:
       type: string
       enum: [screenplay]

@@ -31,7 +31,15 @@ func newTestWorkspace(t *testing.T) *workspace.Service {
 			t.Error(err)
 		}
 	})
-	return workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now)
+	return workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now})
+}
+
+// asLocal is the guard tests use by default: every caller is the desktop's
+// single user, as with the sidecar.
+func asLocal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(workspace.WithActor(r.Context(), workspace.LocalActor())))
+	})
 }
 
 func newTestAPI(t *testing.T, opts Options) http.Handler {
@@ -44,6 +52,9 @@ func newTestAPI(t *testing.T, opts Options) http.Handler {
 	}
 	if opts.Workspace == nil {
 		opts.Workspace = newTestWorkspace(t)
+	}
+	if opts.Guard == nil {
+		opts.Guard = asLocal
 	}
 	h, err := New(opts)
 	if err != nil {

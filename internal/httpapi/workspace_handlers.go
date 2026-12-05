@@ -58,6 +58,12 @@ func workspaceError(err error) error {
 		return badRequest(codeInvalidRequest, err.Error(), err)
 	case errors.Is(err, workspace.ErrStale):
 		return &apiError{status: http.StatusConflict, code: codeConflict, message: err.Error(), cause: err}
+	case errors.Is(err, workspace.ErrUnauthenticated):
+		return &apiError{status: http.StatusUnauthorized, code: CodeUnauthorized, message: "sign in required", cause: err}
+	case errors.Is(err, workspace.ErrForbidden):
+		return &apiError{status: http.StatusForbidden, code: CodeForbidden, message: "your role does not allow this", cause: err}
+	case errors.Is(err, workspace.ErrUnsupported):
+		return &apiError{status: http.StatusNotFound, code: codeNotFound, message: "not available on this server", cause: err}
 	default:
 		return err
 	}

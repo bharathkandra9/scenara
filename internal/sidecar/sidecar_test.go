@@ -105,7 +105,7 @@ func TestGuard(t *testing.T) {
 	h, err := httpapi.New(httpapi.Options{
 		Logger:       slog.New(slog.DiscardHandler),
 		MaxBodyBytes: 1 << 20,
-		Workspace:    workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now),
+		Workspace:    workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now}),
 		Guard:        guard(token, []string{testOrigin}, slog.New(slog.DiscardHandler)),
 	})
 	if err != nil {

@@ -50,6 +50,8 @@ export class DocumentSync {
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private retryDelay: number;
   private flushing: Promise<void> | undefined;
+  private pulling: Promise<void> | undefined;
+  private pullAgain = false;
   private status: SyncStatus = "loading";
   private destroyed = false;
 
@@ -73,6 +75,35 @@ export class DocumentSync {
   /** Fetches and applies updates other clients have sent since the last pull. */
   async pull(): Promise<void> {
     this.apply(await this.api.getSyncState(this.documentId, this.fetchedThrough));
+  }
+
+  /**
+   * Pulls because the server announced new updates. Announcements can come
+   * in bursts: one pull runs at a time, and those arriving meanwhile become
+   * a single pull after it. An announcement for updates already fetched is
+   * ignored.
+   */
+  catchUp(latestSeq?: number): Promise<void> {
+    if (this.destroyed || (latestSeq !== undefined && latestSeq <= this.fetchedThrough)) {
+      return this.pulling ?? Promise.resolve();
+    }
+    if (this.pulling) {
+      this.pullAgain = true;
+      return this.pulling;
+    }
+    this.pulling = (async () => {
+      try {
+        do {
+          this.pullAgain = false;
+          await this.pull();
+        } while (this.pullAgain && !this.destroyed);
+      } catch (e) {
+        this.options.onError?.(e);
+      } finally {
+        this.pulling = undefined;
+      }
+    })();
+    return this.pulling;
   }
 
   /** Sends everything queued now, instead of after the flush delay. */

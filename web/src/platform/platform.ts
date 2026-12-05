@@ -22,4 +22,13 @@ export interface Platform {
   openTextFile(filter: FileFilter): Promise<OpenedFile | null>;
   /** Saves text where the user chooses. Resolves to false if they cancel. */
   saveTextFile(suggestedName: string, filter: FileFilter, text: string): Promise<boolean>;
+  /**
+   * The WebSocket URL for an API path, such as a document's live feed, or
+   * null where WebSockets to the backend are not offered.
+   */
+  liveUrl(path: string): string | null;
+  /** Sends the user to sign in, returning to the current page. Web only. */
+  signIn(): void;
+  /** Ends the session and returns to the start. Web only. */
+  signOut(): Promise<void>;
 }

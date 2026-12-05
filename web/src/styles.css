@@ -74,3 +74,11 @@ input { border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem 0.
 .page-row { position: relative; height: 1em; white-space: pre; }
 .placed { position: absolute; top: 0; }
 .placed.synthetic { color: var(--muted); }
+
+/* Accounts and sharing */
+.account-bar { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; padding: 0.4rem 1.5rem 0; }
+.members { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.members h2 { font-size: 1.1rem; margin: 0; }
+.member-name { flex: 1; padding: 0.4rem; }
+.live { font-size: 0.8rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.5rem; }
+.live.on { color: #1f7a3a; border-color: #1f7a3a; }

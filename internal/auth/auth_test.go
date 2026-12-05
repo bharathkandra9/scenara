@@ -1,0 +1,501 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bharathkandra9/scenara/internal/auth/oidctest"
+	"github.com/bharathkandra9/scenara/internal/httpapi"
+	"github.com/bharathkandra9/scenara/internal/workspace"
+)
+
+// memStore is an in-memory Store. The PostgreSQL store is tested against
+// a real database in its own package.
+type memStore struct {
+	mu       sync.Mutex
+	users    map[string]User     // by subject
+	sessions map[string]Session  // by token hash
+	logins   map[string]Login    // by state hash
+	subjects map[string]Identity // by subject, for checks
+}
+
+func newMemStore() *memStore {
+	return &memStore{users: map[string]User{}, sessions: map[string]Session{}, logins: map[string]Login{}, subjects: map[string]Identity{}}
+}
+
+func (m *memStore) UpsertUser(_ context.Context, id Identity, _ time.Time) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for subject, u := range m.users {
+		if subject != id.Subject && strings.EqualFold(u.Email, id.Email) {
+			return User{}, ErrEmailTaken
+		}
+	}
+	u, ok := m.users[id.Subject]
+	if !ok {
+		u.ID = "0190f3c4-0000-7000-8000-" + strings.Repeat("0", 12-len(id.Subject)) + id.Subject
+	}
+	u.Email, u.Name = id.Email, id.Name
+	m.users[id.Subject] = u
+	m.subjects[id.Subject] = id
+	return u, nil
+}
+
+func (m *memStore) CreateSession(_ context.Context, s Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[string(s.TokenHash)] = s
+	return nil
+}
+
+func (m *memStore) SessionUser(_ context.Context, tokenHash []byte, now time.Time) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[string(tokenHash)]
+	if !ok || !s.ExpiresAt.After(now) {
+		return User{}, ErrNotFound
+	}
+	for _, u := range m.users {
+		if u.ID == s.UserID {
+			return u, nil
+		}
+	}
+	return User{}, ErrNotFound
+}
+
+func (m *memStore) DeleteSession(_ context.Context, tokenHash []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.sessions, string(tokenHash))
+	return nil
+}
+
+func (m *memStore) CreateLogin(_ context.Context, l Login) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.logins[string(l.StateHash)] = l
+	return nil
+}
+
+func (m *memStore) TakeLogin(_ context.Context, stateHash []byte, now time.Time) (Login, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.logins[string(stateHash)]
+	delete(m.logins, string(stateHash))
+	if !ok || !l.ExpiresAt.After(now) {
+		return Login{}, ErrNotFound
+	}
+	return l, nil
+}
+
+func (m *memStore) DeleteExpired(_ context.Context, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, s := range m.sessions {
+		if !s.ExpiresAt.After(now) {
+			delete(m.sessions, k)
+		}
+	}
+	return nil
+}
+
+// site is a test deployment: the provider, and a site with the sign-in
+// endpoints and a guarded API that reports who is calling.
+type site struct {
+	url    string
+	store  *memStore
+	svc    *Service
+	now    time.Time
+	claims oidctest.Claims
+}
+
+func newSite(t *testing.T, edit func(*Config)) *site {
+	t.Helper()
+	s := &site{
+		store:  newMemStore(),
+		now:    time.Now(),
+		claims: oidctest.Claims{Subject: "ana", Email: "ana@example.com", EmailVerified: true, Name: "Ana"},
+	}
+	app := httptest.NewUnstartedServer(nil)
+	s.url = "http://" + app.Listener.Addr().String()
+
+	idp := httptest.NewUnstartedServer(nil)
+	issuer := "http://" + idp.Listener.Addr().String()
+	provider, err := oidctest.New(oidctest.Options{
+		Issuer: issuer, ClientID: "scenara", ClientSecret: "secret",
+		RedirectURIs: []string{s.url + CallbackPath},
+		SignIn:       func(*http.Request) oidctest.Claims { return s.claims },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp.Config.Handler = provider
+	idp.Start()
+	t.Cleanup(idp.Close)
+
+	public, _ := url.Parse(s.url)
+	cfg := Config{
+		PublicURL: public, Issuer: issuer, ClientID: "scenara", ClientSecret: "secret",
+		Scopes: []string{"openid", "email", "profile"}, SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
+		RequireVerifiedEmail: true, HTTPClient: &http.Client{Timeout: 5 * time.Second},
+		Now: func() time.Time { return s.now },
+	}
+	if edit != nil {
+		edit(&cfg)
+	}
+	s.svc, err = New(t.Context(), cfg, s.store, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	whoami := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor, _ := workspace.ActorFrom(r.Context())
+		user, _ := UserFrom(r.Context())
+		_ = json.NewEncoder(w).Encode(map[string]string{"actor": actor.UserID, "email": user.Email}) // test response
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/auth/", s.svc.Handler())
+	mux.Handle("/api/", s.svc.Guard(httpapi.AllowsAnonymous)(whoami))
+	app.Config.Handler = mux
+	app.Start()
+	t.Cleanup(app.Close)
+	return s
+}
+
+// browser follows no redirects by itself, so tests can step through them.
+func browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{
+		Jar:           jar,
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func get(t *testing.T, c *http.Client, target string) *http.Response {
+	t.Helper()
+	resp, err := c.Get(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+// startSignIn follows the redirects up to, but not into, the callback.
+func (s *site) startSignIn(t *testing.T, c *http.Client, returnTo string) string {
+	t.Helper()
+	resp := get(t, c, s.url+LoginPath+"?returnTo="+url.QueryEscape(returnTo))
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("login: status %d", resp.StatusCode)
+	}
+	resp = get(t, c, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("authorize: status %d", resp.StatusCode)
+	}
+	callback := resp.Header.Get("Location")
+	if !strings.HasPrefix(callback, s.url+CallbackPath) {
+		t.Fatalf("provider redirected to %q", callback)
+	}
+	return callback
+}
+
+func (s *site) signIn(t *testing.T, c *http.Client, returnTo string) *http.Response {
+	t.Helper()
+	return get(t, c, s.startSignIn(t, c, returnTo))
+}
+
+func (s *site) whoami(t *testing.T, c *http.Client) (int, map[string]string) {
+	t.Helper()
+	resp, err := c.Get(s.url + "/api/v1/projects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }() // the body has been read; nothing to do on error
+	var body map[string]string
+	if resp.StatusCode == http.StatusOK {
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return resp.StatusCode, body
+}
+
+func TestSignIn(t *testing.T) {
+	s := newSite(t, nil)
+	c := browser(t)
+	if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
+		t.Fatalf("before signing in: %d", status)
+	}
+
+	resp := s.signIn(t, c, "/projects/42?tab=docs")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/42?tab=docs" {
+		t.Fatalf("callback: %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	var session *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "scenara_session" {
+			session = c
+		}
+	}
+	if session == nil || !session.HttpOnly || session.SameSite != http.SameSiteLaxMode || session.Path != "/" || session.MaxAge != 3600 {
+		t.Fatalf("session cookie = %+v", session)
+	}
+	for hash := range s.store.sessions {
+		if hash == session.Value {
+			t.Error("the store holds the session token itself, not its hash")
+		}
+	}
+
+	status, who := s.whoami(t, c)
+	if status != http.StatusOK || who["email"] != "ana@example.com" || who["actor"] == "" {
+		t.Errorf("after signing in: %d %v", status, who)
+	}
+
+	// Signing in again updates the profile and keeps the account.
+	s.claims.Name, s.claims.Email = "Ana B", "ana.b@example.com"
+	s.signIn(t, browser(t), "/")
+	if u := s.store.users["ana"]; u.Name != "Ana B" || u.Email != "ana.b@example.com" || u.ID != who["actor"] {
+		t.Errorf("after a second sign-in: %+v", u)
+	}
+
+	s.now = s.now.Add(2 * time.Hour)
+	if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
+		t.Errorf("after the session expired: %d", status)
+	}
+}
+
+func TestCallbackOnlyCompletesInTheStartingBrowser(t *testing.T) {
+	s := newSite(t, nil)
+	callback := s.startSignIn(t, browser(t), "/")
+	if resp := get(t, browser(t), callback); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("callback in another browser: %d", resp.StatusCode)
+	}
+}
+
+func TestCallbackCannotBeReplayed(t *testing.T) {
+	s := newSite(t, nil)
+	c := browser(t)
+	callback := s.startSignIn(t, c, "/")
+	site, _ := url.Parse(s.url)
+	loginCookies := c.Jar.Cookies(site)
+	if resp := get(t, c, callback); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("first callback: %d", resp.StatusCode)
+	}
+	replay := browser(t)
+	replay.Jar.SetCookies(site, loginCookies)
+	if resp := get(t, replay, callback); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("replayed callback: %d", resp.StatusCode)
+	}
+}
+
+func TestSignInsThatAreRefused(t *testing.T) {
+	tests := []struct {
+		name   string
+		claims oidctest.Claims
+		want   int
+	}{
+		{"unverified email", oidctest.Claims{Subject: "b", Email: "b@example.com", Name: "B"}, http.StatusForbidden},
+		{"no email", oidctest.Claims{Subject: "c", EmailVerified: true, Name: "C"}, http.StatusForbidden},
+		{"email of another account", oidctest.Claims{Subject: "d", Email: "ANA@example.com", EmailVerified: true}, http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t, nil)
+			s.signIn(t, browser(t), "/") // ana@example.com exists
+			s.claims = tt.claims
+			c := browser(t)
+			if resp := s.signIn(t, c, "/"); resp.StatusCode != tt.want {
+				t.Errorf("status %d, want %d", resp.StatusCode, tt.want)
+			}
+			if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
+				t.Errorf("signed in anyway: %d", status)
+			}
+		})
+	}
+}
+
+func TestProviderRefusal(t *testing.T) {
+	s := newSite(t, nil)
+	c := browser(t)
+	callback := s.startSignIn(t, c, "/")
+	u, _ := url.Parse(callback)
+	q := u.Query()
+	q.Del("code")
+	q.Set("error", "access_denied")
+	u.RawQuery = q.Encode()
+	if resp := get(t, c, u.String()); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+}
+
+func TestUnverifiedEmailAllowedWhenConfigured(t *testing.T) {
+	s := newSite(t, func(c *Config) { c.RequireVerifiedEmail = false })
+	s.claims.EmailVerified = false
+	if resp := s.signIn(t, browser(t), "/"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+}
+
+func request(t *testing.T, c *http.Client, method, target string, header map[string]string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode
+}
+
+func TestGuard(t *testing.T) {
+	s := newSite(t, nil)
+	c := browser(t)
+	if got := request(t, c, http.MethodGet, s.url+"/api/v1/health", nil); got != http.StatusOK {
+		t.Errorf("anonymous health check: %d", got)
+	}
+	s.signIn(t, c, "/")
+	foreign := map[string]string{"Origin": "https://evil.example"}
+	tests := []struct {
+		name   string
+		method string
+		header map[string]string
+		want   int
+	}{
+		{"read", http.MethodGet, nil, http.StatusOK},
+		{"read from another site", http.MethodGet, foreign, http.StatusOK},
+		{"change from this site", http.MethodPost, map[string]string{"Origin": s.url}, http.StatusOK},
+		{"change from this site, no Origin", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusOK},
+		{"change from another site", http.MethodPost, foreign, http.StatusForbidden},
+		{"change with no origin information", http.MethodDelete, nil, http.StatusForbidden},
+		{"WebSocket from another site", http.MethodGet, map[string]string{"Upgrade": "websocket", "Origin": "https://evil.example"}, http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		if got := request(t, c, tt.method, s.url+"/api/v1/projects", tt.header); got != tt.want {
+			t.Errorf("%s: %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestLogout(t *testing.T) {
+	s := newSite(t, nil)
+	c := browser(t)
+	s.signIn(t, c, "/")
+	if got := request(t, c, http.MethodPost, s.url+LogoutPath, map[string]string{"Origin": "https://evil.example"}); got != http.StatusForbidden {
+		t.Errorf("sign-out from another site: %d", got)
+	}
+	if status, _ := s.whoami(t, c); status != http.StatusOK {
+		t.Fatalf("still signed in after a refused sign-out: %d", status)
+	}
+	if got := request(t, c, http.MethodPost, s.url+LogoutPath, map[string]string{"Origin": s.url}); got != http.StatusNoContent {
+		t.Errorf("sign-out: %d", got)
+	}
+	if len(s.store.sessions) != 0 {
+		t.Error("session not deleted")
+	}
+	if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
+		t.Errorf("after signing out: %d", status)
+	}
+}
+
+func TestCookiesOverHTTPS(t *testing.T) {
+	s := newSite(t, func(c *Config) { c.PublicURL, _ = url.Parse("https://scenara.example") })
+	rec := httptest.NewRecorder()
+	s.svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, LoginPath, nil))
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "__Host-scenara_login" || !cookies[0].Secure {
+		t.Errorf("cookies = %+v", cookies)
+	}
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, url.QueryEscape("https://scenara.example"+CallbackPath)) ||
+		!strings.Contains(loc, "code_challenge_method=S256") || !strings.Contains(loc, "nonce=") {
+		t.Errorf("authorize URL %q", loc)
+	}
+}
+
+func TestSafeReturnTo(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                     "/",
+		"/projects/1?x=2#y":                    "/projects/1?x=2#y",
+		"//evil.example/":                      "/",
+		"/\\evil.example":                      "/",
+		"https://evil.example/":                "/",
+		"projects":                             "/",
+		"/a\nb":                                "/",
+		"/" + strings.Repeat("a", maxReturnTo): "/",
+	} {
+		if got := safeReturnTo(in); got != want {
+			t.Errorf("safeReturnTo(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDisplayName(t *testing.T) {
+	for _, tt := range []struct {
+		c    claims
+		want string
+	}{
+		{claims{Name: " Ana\x00 "}, "Ana"},
+		{claims{PreferredUsername: "ana99"}, "ana99"},
+		{claims{}, "ana"},
+		{claims{Name: strings.Repeat("é", maxNameLength+5)}, strings.Repeat("é", maxNameLength)},
+	} {
+		if got := displayName(tt.c, "ana@example.com"); got != tt.want {
+			t.Errorf("displayName(%+v) = %q, want %q", tt.c, got, tt.want)
+		}
+	}
+}
+
+func TestConfigIsValidated(t *testing.T) {
+	public, _ := url.Parse("https://scenara.example")
+	valid := Config{
+		PublicURL: public, Issuer: "https://idp", ClientID: "c", ClientSecret: "s",
+		Scopes: []string{"openid", "email"}, SessionTTL: time.Hour, LoginTTL: time.Minute,
+		HTTPClient: &http.Client{Timeout: time.Second}, Now: time.Now,
+	}
+	if err := valid.validate(); err != nil {
+		t.Fatalf("valid config: %v", err)
+	}
+	withPath, _ := url.Parse("https://scenara.example/app")
+	for name, edit := range map[string]func(*Config){
+		"no public URL":     func(c *Config) { c.PublicURL = nil },
+		"public URL path":   func(c *Config) { c.PublicURL = withPath },
+		"no secret":         func(c *Config) { c.ClientSecret = "" },
+		"no email scope":    func(c *Config) { c.Scopes = []string{"openid"} },
+		"no session TTL":    func(c *Config) { c.SessionTTL = 0 },
+		"client no timeout": func(c *Config) { c.HTTPClient = &http.Client{} },
+		"no clock":          func(c *Config) { c.Now = nil },
+	} {
+		c := valid
+		edit(&c)
+		if c.validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

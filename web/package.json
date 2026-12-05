@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "check": "tsc -b",
     "test": "vitest run",
     "api:types": "pnpm dlx openapi-typescript@7.13.0 ../api/openapi.yaml -o src/api/schema.d.ts",
-    "dev:sidecar": "node scripts/dev-with-sidecar.mjs"
+    "dev:sidecar": "node scripts/dev-with-sidecar.mjs",
+    "dev:server": "node scripts/dev-with-server.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

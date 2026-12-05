@@ -1,15 +1,37 @@
 import type { FileFilter, OpenedFile, Platform } from "./platform";
 
-// The web adapter: same-origin requests to the hosted service, and the
-// browser's file input and downloads for files.
+// The web adapter: same-origin requests to the hosted service, signed in
+// with its session cookie, and the browser's file input and downloads.
+
+/** Where the hosted service starts and ends a sign-in (outside the API). */
+const loginPath = "/auth/login";
+const logoutPath = "/auth/logout";
 
 export function createWebPlatform(apiBase: string): Platform {
+  const signIn = () => {
+    const returnTo = location.pathname + location.search;
+    location.assign(`${loginPath}?returnTo=${encodeURIComponent(returnTo)}`);
+  };
   return {
     kind: "web",
     transport: {
-      fetch(path, init = {}) {
-        return fetch(apiBase + path, { ...init, credentials: "same-origin" });
+      async fetch(path, init = {}) {
+        const response = await fetch(apiBase + path, { ...init, credentials: "same-origin" });
+        // The session ended (expired, or signed out elsewhere): sign in again.
+        // /me answers without a session, so this never loops.
+        if (response.status === 401) signIn();
+        return response;
       },
+    },
+    liveUrl(path: string) {
+      const url = new URL(apiBase + path, location.href);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      return url.href;
+    },
+    signIn,
+    async signOut() {
+      await fetch(logoutPath, { method: "POST", credentials: "same-origin" });
+      location.assign("/");
     },
     openTextFile(filter: FileFilter) {
       return new Promise<OpenedFile | null>((resolve, reject) => {

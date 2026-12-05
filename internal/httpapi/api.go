@@ -7,12 +7,15 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/bharathkandra9/scenara/internal/live"
 	"github.com/bharathkandra9/scenara/internal/screenplay"
 	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
@@ -27,8 +30,32 @@ type Options struct {
 	// Workspace serves projects, documents and document sync. Required.
 	Workspace *workspace.Service
 	// Guard wraps the routes with the platform's access checks, inside
-	// request IDs, logging and panic recovery. Optional.
+	// request IDs, logging and panic recovery. It must put the caller's
+	// actor in the context (workspace.WithActor). Optional.
 	Guard func(http.Handler) http.Handler
+	// Identity reports the signed-in user, for GET /me. Optional: nil on
+	// deployments without accounts.
+	Identity func(context.Context) (Identity, bool)
+	// Live enables GET /documents/{id}/live. Optional.
+	Live *LiveOptions
+}
+
+// LiveOptions configures live document announcements.
+type LiveOptions struct {
+	// Hub delivers announcements of new updates. Required.
+	Hub *live.Hub
+	// PingInterval is how often an idle connection is pinged, and its
+	// access to the document checked again. Required.
+	PingInterval time.Duration
+	// MaxDuration is how long a connection may stay open before the client
+	// must reconnect, which checks its sign-in again. Required.
+	MaxDuration time.Duration
+}
+
+type liveConfig struct {
+	hub          *live.Hub
+	pingInterval time.Duration
+	maxDuration  time.Duration
 }
 
 // ErrInvalidOptions reports Options that New cannot build a handler from.
@@ -37,6 +64,8 @@ var ErrInvalidOptions = errors.New("httpapi: invalid options")
 type api struct {
 	logger    *slog.Logger
 	workspace *workspace.Service
+	identity  func(context.Context) (Identity, bool)
+	live      *liveConfig // nil when live announcements are off
 	// rules holds every published format version, loaded once at start-up.
 	rules map[int]*screenplay.Rules
 }
@@ -51,6 +80,7 @@ type route struct {
 // against api/openapi.yaml, so the two cannot drift apart.
 var routes = []route{
 	{http.MethodGet, "/api/v1/health", (*api).health},
+	{http.MethodGet, "/api/v1/me", (*api).me},
 	{http.MethodGet, "/api/v1/format-specs/screenplay/{version}", (*api).formatSpec},
 	{http.MethodPost, "/api/v1/screenplay/paginate", (*api).paginate},
 	{http.MethodPost, "/api/v1/screenplay/statistics", (*api).statistics},
@@ -63,12 +93,16 @@ var routes = []route{
 	{http.MethodGet, "/api/v1/projects/{projectId}", (*api).getProject},
 	{http.MethodPatch, "/api/v1/projects/{projectId}", (*api).renameProject},
 	{http.MethodDelete, "/api/v1/projects/{projectId}", (*api).deleteProject},
+	{http.MethodGet, "/api/v1/projects/{projectId}/members", (*api).listMembers},
+	{http.MethodPost, "/api/v1/projects/{projectId}/members", (*api).setMember},
+	{http.MethodDelete, "/api/v1/projects/{projectId}/members/{userId}", (*api).removeMember},
 	{http.MethodGet, "/api/v1/projects/{projectId}/documents", (*api).listDocuments},
 	{http.MethodPost, "/api/v1/projects/{projectId}/documents", (*api).createDocument},
 	{http.MethodGet, "/api/v1/documents/{documentId}", (*api).getDocument},
 	{http.MethodPatch, "/api/v1/documents/{documentId}", (*api).renameDocument},
 	{http.MethodDelete, "/api/v1/documents/{documentId}", (*api).deleteDocument},
 	{http.MethodGet, "/api/v1/documents/{documentId}/updates", (*api).syncState},
+	{http.MethodGet, "/api/v1/documents/{documentId}/live", (*api).watchDocument},
 	{http.MethodPost, "/api/v1/documents/{documentId}/updates", (*api).appendUpdate},
 	{http.MethodPut, "/api/v1/documents/{documentId}/snapshot", (*api).compact},
 	{http.MethodGet, "/api/v1/documents/{documentId}/projection", (*api).getProjection},
@@ -90,7 +124,13 @@ func New(opts Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &api{logger: opts.Logger, workspace: opts.Workspace, rules: rules}
+	a := &api{logger: opts.Logger, workspace: opts.Workspace, identity: opts.Identity, rules: rules}
+	if l := opts.Live; l != nil {
+		if l.Hub == nil || l.PingInterval <= 0 || l.MaxDuration <= 0 {
+			return nil, fmt.Errorf("%w: Live needs a Hub, a PingInterval and a MaxDuration", ErrInvalidOptions)
+		}
+		a.live = &liveConfig{hub: l.Hub, pingInterval: l.PingInterval, maxDuration: l.MaxDuration}
+	}
 
 	mux := http.NewServeMux()
 	allowed := make(map[string][]string)

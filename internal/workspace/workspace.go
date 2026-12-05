@@ -45,6 +45,9 @@ type Project struct {
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Role is the caller's role in the project. Stores leave it empty,
+	// except MemberStore.ListProjectsFor; the Service fills it in.
+	Role Role `json:"role,omitempty"`
 }
 
 // Document is one Yjs document in a project.
@@ -91,9 +94,12 @@ type Projection struct {
 }
 
 // Store persists workspace data. Implementations return ErrNotFound for a
-// missing project or document, and ErrStale where documented.
+// missing project or document, and ErrStale where documented. Access
+// checks are the Service's job, not the Store's.
 type Store interface {
-	CreateProject(ctx context.Context, p Project) (Project, error)
+	// CreateProject stores the project. In a multi-user store, owner is the
+	// user who becomes its first owner; a single-user store requires "".
+	CreateProject(ctx context.Context, p Project, owner string) (Project, error)
 	GetProject(ctx context.Context, id string) (Project, error)
 	ListProjects(ctx context.Context) ([]Project, error)
 	RenameProject(ctx context.Context, id, title string, at time.Time) (Project, error)
@@ -118,22 +124,39 @@ type Store interface {
 	GetProjection(ctx context.Context, documentID string) (Projection, error)
 }
 
-// Service applies the workspace rules on top of a Store.
+// Options configures a Service.
+type Options struct {
+	// FormatVersions lists the screenplay format versions a projection may use.
+	FormatVersions []int
+	// Now is the clock: time.Now in production.
+	Now func() time.Time
+	// Members enables multi-user access. Nil means a single-user deployment,
+	// where only the local actor may act.
+	Members MemberStore
+}
+
+// Service applies the workspace rules, including who may do what, on top
+// of a Store. Every method needs an actor in its context (WithActor).
 type Service struct {
 	store          Store
+	members        MemberStore
 	now            func() time.Time
 	formatVersions map[int]bool
 }
 
-// NewService returns a service. formatVersions lists the screenplay format
-// versions a projection may use; now is the clock (time.Now in production).
-func NewService(store Store, formatVersions []int, now func() time.Time) *Service {
-	versions := make(map[int]bool, len(formatVersions))
-	for _, v := range formatVersions {
+// NewService returns a service.
+func NewService(store Store, opts Options) *Service {
+	versions := make(map[int]bool, len(opts.FormatVersions))
+	for _, v := range opts.FormatVersions {
 		versions[v] = true
 	}
-	return &Service{store: store, now: now, formatVersions: versions}
+	return &Service{
+		store: store, members: opts.Members, now: opts.Now, formatVersions: versions,
+	}
 }
+
+// SupportsSharing reports whether projects can have several members.
+func (s *Service) SupportsSharing() bool { return s.members != nil }
 
 func (s *Service) timestamp() time.Time {
 	// Storage keeps milliseconds, so round here to return what is stored.
@@ -150,8 +173,15 @@ func newID() (string, error) {
 
 // --- Projects --------------------------------------------------------------
 
-// CreateProject creates an empty project.
+// CreateProject creates an empty project. A signed-in user becomes its owner.
 func (s *Service) CreateProject(ctx context.Context, title string) (Project, error) {
+	actor, ok := ActorFrom(ctx)
+	if !ok {
+		return Project{}, ErrUnauthenticated
+	}
+	if !actor.local && s.members == nil {
+		return Project{}, ErrForbidden
+	}
 	title, err := cleanTitle(title)
 	if err != nil {
 		return Project{}, err
@@ -161,7 +191,9 @@ func (s *Service) CreateProject(ctx context.Context, title string) (Project, err
 		return Project{}, err
 	}
 	at := s.timestamp()
-	return s.store.CreateProject(ctx, Project{ID: id, Title: title, CreatedAt: at, UpdatedAt: at})
+	p, err := s.store.CreateProject(ctx, Project{ID: id, Title: title, CreatedAt: at, UpdatedAt: at}, actor.UserID)
+	p.Role = RoleOwner
+	return p, err
 }
 
 // GetProject returns a project.
@@ -169,15 +201,35 @@ func (s *Service) GetProject(ctx context.Context, id string) (Project, error) {
 	if !validID(id) {
 		return Project{}, ErrNotFound
 	}
-	return s.store.GetProject(ctx, id)
+	role, err := s.authorize(ctx, id, permRead)
+	if err != nil {
+		return Project{}, err
+	}
+	p, err := s.store.GetProject(ctx, id)
+	p.Role = role
+	return p, err
 }
 
-// ListProjects returns every project, most recently updated first.
+// ListProjects returns the projects the actor can see, most recently updated first.
 func (s *Service) ListProjects(ctx context.Context) ([]Project, error) {
-	return s.store.ListProjects(ctx)
+	actor, ok := ActorFrom(ctx)
+	if !ok {
+		return nil, ErrUnauthenticated
+	}
+	if actor.local {
+		projects, err := s.store.ListProjects(ctx)
+		for i := range projects {
+			projects[i].Role = RoleOwner
+		}
+		return projects, err
+	}
+	if s.members == nil {
+		return nil, ErrForbidden
+	}
+	return s.members.ListProjectsFor(ctx, actor.UserID)
 }
 
-// RenameProject changes a project's title.
+// RenameProject changes a project's title. Owners only.
 func (s *Service) RenameProject(ctx context.Context, id, title string) (Project, error) {
 	if !validID(id) {
 		return Project{}, ErrNotFound
@@ -186,20 +238,85 @@ func (s *Service) RenameProject(ctx context.Context, id, title string) (Project,
 	if err != nil {
 		return Project{}, err
 	}
-	return s.store.RenameProject(ctx, id, title, s.timestamp())
+	role, err := s.authorize(ctx, id, permManage)
+	if err != nil {
+		return Project{}, err
+	}
+	p, err := s.store.RenameProject(ctx, id, title, s.timestamp())
+	p.Role = role
+	return p, err
 }
 
-// DeleteProject deletes a project and everything in it.
+// DeleteProject deletes a project and everything in it. Owners only.
 func (s *Service) DeleteProject(ctx context.Context, id string) error {
 	if !validID(id) {
 		return ErrNotFound
 	}
+	if _, err := s.authorize(ctx, id, permManage); err != nil {
+		return err
+	}
 	return s.store.DeleteProject(ctx, id)
+}
+
+// --- Members ---------------------------------------------------------------
+
+// ListMembers returns a project's members. Any member may see them.
+func (s *Service) ListMembers(ctx context.Context, projectID string) ([]Member, error) {
+	if s.members == nil {
+		return nil, ErrUnsupported
+	}
+	if !validID(projectID) {
+		return nil, ErrNotFound
+	}
+	if _, err := s.authorize(ctx, projectID, permRead); err != nil {
+		return nil, err
+	}
+	return s.members.ListMembers(ctx, projectID)
+}
+
+// SetMember gives the user with this email a role in the project. Owners only.
+func (s *Service) SetMember(ctx context.Context, projectID, email string, role Role) (Member, error) {
+	if s.members == nil {
+		return Member{}, ErrUnsupported
+	}
+	if !validID(projectID) {
+		return Member{}, ErrNotFound
+	}
+	email = strings.TrimSpace(email)
+	if email == "" || !strings.Contains(email, "@") {
+		return Member{}, fmt.Errorf("%w: email is required", ErrInvalid)
+	}
+	if !role.Valid() {
+		return Member{}, fmt.Errorf("%w: role must be viewer, editor or owner", ErrInvalid)
+	}
+	if _, err := s.authorize(ctx, projectID, permManage); err != nil {
+		return Member{}, err
+	}
+	return s.members.SetMember(ctx, projectID, email, role, s.timestamp())
+}
+
+// RemoveMember removes a user from the project. Owners may remove anyone;
+// any member may remove themselves. The last owner cannot be removed.
+func (s *Service) RemoveMember(ctx context.Context, projectID, userID string) error {
+	if s.members == nil {
+		return ErrUnsupported
+	}
+	if !validID(projectID) || !validID(userID) {
+		return ErrNotFound
+	}
+	need := permManage
+	if actor, ok := ActorFrom(ctx); ok && actor.UserID == userID {
+		need = permRead // leaving a project
+	}
+	if _, err := s.authorize(ctx, projectID, need); err != nil {
+		return err
+	}
+	return s.members.RemoveMember(ctx, projectID, userID)
 }
 
 // --- Documents -------------------------------------------------------------
 
-// CreateDocument creates an empty document in a project.
+// CreateDocument creates an empty document in a project. Editors and owners.
 func (s *Service) CreateDocument(ctx context.Context, projectID string, kind Kind, title string) (Document, error) {
 	if !validID(projectID) {
 		return Document{}, ErrNotFound
@@ -209,6 +326,9 @@ func (s *Service) CreateDocument(ctx context.Context, projectID string, kind Kin
 	}
 	title, err := cleanTitle(title)
 	if err != nil {
+		return Document{}, err
+	}
+	if _, err := s.authorize(ctx, projectID, permWrite); err != nil {
 		return Document{}, err
 	}
 	id, err := newID()
@@ -223,16 +343,16 @@ func (s *Service) CreateDocument(ctx context.Context, projectID string, kind Kin
 
 // GetDocument returns a document's metadata.
 func (s *Service) GetDocument(ctx context.Context, id string) (Document, error) {
-	if !validID(id) {
-		return Document{}, ErrNotFound
-	}
-	return s.store.GetDocument(ctx, id)
+	return s.authorizeDocument(ctx, id, permRead)
 }
 
 // ListDocuments returns a project's documents, oldest first.
 func (s *Service) ListDocuments(ctx context.Context, projectID string) ([]Document, error) {
 	if !validID(projectID) {
 		return nil, ErrNotFound
+	}
+	if _, err := s.authorize(ctx, projectID, permRead); err != nil {
+		return nil, err
 	}
 	// Distinguish a missing project from an empty one.
 	if _, err := s.store.GetProject(ctx, projectID); err != nil {
@@ -241,22 +361,22 @@ func (s *Service) ListDocuments(ctx context.Context, projectID string) ([]Docume
 	return s.store.ListDocuments(ctx, projectID)
 }
 
-// RenameDocument changes a document's title.
+// RenameDocument changes a document's title. Editors and owners.
 func (s *Service) RenameDocument(ctx context.Context, id, title string) (Document, error) {
-	if !validID(id) {
-		return Document{}, ErrNotFound
-	}
 	title, err := cleanTitle(title)
 	if err != nil {
+		return Document{}, err
+	}
+	if _, err := s.authorizeDocument(ctx, id, permWrite); err != nil {
 		return Document{}, err
 	}
 	return s.store.RenameDocument(ctx, id, title, s.timestamp())
 }
 
-// DeleteDocument deletes a document and its history.
+// DeleteDocument deletes a document and its history. Editors and owners.
 func (s *Service) DeleteDocument(ctx context.Context, id string) error {
-	if !validID(id) {
-		return ErrNotFound
+	if _, err := s.authorizeDocument(ctx, id, permWrite); err != nil {
+		return err
 	}
 	return s.store.DeleteDocument(ctx, id)
 }
@@ -266,11 +386,11 @@ func (s *Service) DeleteDocument(ctx context.Context, id string) error {
 // AppendUpdate adds a Yjs update to a document's log and returns its seq.
 // The update is stored as given; the server does not decode Yjs data.
 func (s *Service) AppendUpdate(ctx context.Context, documentID string, data []byte) (int64, error) {
-	if !validID(documentID) {
-		return 0, ErrNotFound
-	}
 	if len(data) == 0 {
 		return 0, fmt.Errorf("%w: update is empty", ErrInvalid)
+	}
+	if _, err := s.authorizeDocument(ctx, documentID, permWrite); err != nil {
+		return 0, err
 	}
 	return s.store.AppendUpdate(ctx, documentID, data, s.timestamp())
 }
@@ -278,35 +398,39 @@ func (s *Service) AppendUpdate(ctx context.Context, documentID string, data []by
 // SyncState returns what a client whose newest known update is after needs
 // to catch up. Use after = 0 to load a document from scratch.
 func (s *Service) SyncState(ctx context.Context, documentID string, after int64) (SyncState, error) {
-	if !validID(documentID) {
-		return SyncState{}, ErrNotFound
-	}
 	if after < 0 {
 		return SyncState{}, fmt.Errorf("%w: after must not be negative", ErrInvalid)
+	}
+	if _, err := s.authorizeDocument(ctx, documentID, permRead); err != nil {
+		return SyncState{}, err
 	}
 	return s.store.SyncState(ctx, documentID, after)
 }
 
+// WatchDocument checks that the actor may receive a document's updates
+// live. The caller then subscribes to the notifier's feed.
+func (s *Service) WatchDocument(ctx context.Context, documentID string) error {
+	_, err := s.authorizeDocument(ctx, documentID, permRead)
+	return err
+}
+
 // Compact replaces the updates up to seqThrough with a snapshot of the
-// state they produce, which the client computed.
+// state they produce, which the client computed. Editors and owners.
 func (s *Service) Compact(ctx context.Context, documentID string, seqThrough int64, state []byte) error {
-	if !validID(documentID) {
-		return ErrNotFound
-	}
 	if seqThrough < 1 {
 		return fmt.Errorf("%w: seqThrough must be at least 1", ErrInvalid)
 	}
 	if len(state) == 0 {
 		return fmt.Errorf("%w: state is empty", ErrInvalid)
 	}
+	if _, err := s.authorizeDocument(ctx, documentID, permWrite); err != nil {
+		return err
+	}
 	return s.store.Compact(ctx, documentID, Snapshot{SeqThrough: seqThrough, State: state, CreatedAt: s.timestamp()})
 }
 
 // PutProjection stores the screenplay a client derived from the document.
 func (s *Service) PutProjection(ctx context.Context, documentID string, p Projection) error {
-	if !validID(documentID) {
-		return ErrNotFound
-	}
 	if p.SeqThrough < 0 {
 		return fmt.Errorf("%w: seqThrough must not be negative", ErrInvalid)
 	}
@@ -315,6 +439,9 @@ func (s *Service) PutProjection(ctx context.Context, documentID string, p Projec
 	}
 	if err := p.Screenplay.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if _, err := s.authorizeDocument(ctx, documentID, permWrite); err != nil {
+		return err
 	}
 	if p.StateVector == nil {
 		p.StateVector = []byte{}
@@ -326,8 +453,8 @@ func (s *Service) PutProjection(ctx context.Context, documentID string, p Projec
 // GetProjection returns the latest projection. It returns ErrNotFound if
 // the document has none yet.
 func (s *Service) GetProjection(ctx context.Context, documentID string) (Projection, error) {
-	if !validID(documentID) {
-		return Projection{}, ErrNotFound
+	if _, err := s.authorizeDocument(ctx, documentID, permRead); err != nil {
+		return Projection{}, err
 	}
 	return s.store.GetProjection(ctx, documentID)
 }
