@@ -24,8 +24,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/bharathkandra9/scenara/internal/httpapi"
+	"github.com/bharathkandra9/scenara/internal/storage/sqlite"
+	"github.com/bharathkandra9/scenara/internal/workspace"
+	"github.com/bharathkandra9/scenara/spec"
 )
 
 // HandshakeProtocol is the version of the Handshake line.
@@ -45,14 +51,25 @@ type Handshake struct {
 // The goroutine watching parent ends when parent closes. A blocked read on
 // os.Stdin cannot be interrupted, so if Run returns for another reason that
 // goroutine lives on until the process exits, which follows immediately.
-func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writer, parent io.Reader) error {
+func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writer, parent io.Reader) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+
+	store, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := store.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 
 	token := rand.Text() // 128 bits from crypto/rand
 	handler, err := httpapi.New(httpapi.Options{
 		Logger:       logger,
 		MaxBodyBytes: cfg.MaxBodyBytes,
+		Workspace:    workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now),
 		Guard:        guard(token, cfg.AllowedOrigins, logger),
 	})
 	if err != nil {
@@ -96,6 +113,23 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 	case err := <-served:
 		return fmt.Errorf("serve: %w", err)
 	}
+}
+
+// DatabaseFile is the name of the database in the data directory.
+const DatabaseFile = "scenara.db"
+
+func openStore(ctx context.Context, cfg Config) (*sqlite.Store, error) {
+	// Owner-only: the database holds the user's unpublished work.
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data directory: %w", err)
+	}
+	store, err := sqlite.Open(ctx, sqlite.Options{
+		Path: filepath.Join(cfg.DataDir, DatabaseFile), BusyTimeout: cfg.DBBusyTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open workspace database: %w", err)
+	}
+	return store, nil
 }
 
 func writeHandshake(w io.Writer, h Handshake) error {

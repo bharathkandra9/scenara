@@ -19,6 +19,7 @@ const (
 	codeBodyTooLarge         = "body_too_large"
 	codeNotFound             = "not_found"
 	codeMethodNotAllowed     = "method_not_allowed"
+	codeConflict             = "conflict"
 	codeUnsupportedVersion   = "unsupported_format_version"
 	codeInternal             = "internal_error"
 
@@ -31,7 +32,7 @@ const (
 var errorCodes = []string{
 	codeInvalidRequest, codeInvalidScreenplay, codeInvalidFountain, codeUnsupportedVersion,
 	codeUnsupportedMediaType, codeBodyTooLarge, codeNotFound, codeMethodNotAllowed,
-	CodeUnauthorized, CodeForbidden, codeInternal,
+	codeConflict, CodeUnauthorized, CodeForbidden, codeInternal,
 }
 
 // errorBody is the single error shape every endpoint returns.

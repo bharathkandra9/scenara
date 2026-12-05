@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/bharathkandra9/scenara/internal/screenplay"
+	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
 )
 
@@ -23,6 +24,8 @@ type Options struct {
 	Logger *slog.Logger
 	// MaxBodyBytes caps request bodies. Required, at least 1.
 	MaxBodyBytes int64
+	// Workspace serves projects, documents and document sync. Required.
+	Workspace *workspace.Service
 	// Guard wraps the routes with the platform's access checks, inside
 	// request IDs, logging and panic recovery. Optional.
 	Guard func(http.Handler) http.Handler
@@ -32,7 +35,8 @@ type Options struct {
 var ErrInvalidOptions = errors.New("httpapi: invalid options")
 
 type api struct {
-	logger *slog.Logger
+	logger    *slog.Logger
+	workspace *workspace.Service
 	// rules holds every published format version, loaded once at start-up.
 	rules map[int]*screenplay.Rules
 }
@@ -53,12 +57,31 @@ var routes = []route{
 	{http.MethodPost, "/api/v1/screenplay/scenes", (*api).scenes},
 	{http.MethodPost, "/api/v1/interchange/fountain/import", (*api).importFountain},
 	{http.MethodPost, "/api/v1/interchange/fountain/export", (*api).exportFountain},
+
+	{http.MethodGet, "/api/v1/projects", (*api).listProjects},
+	{http.MethodPost, "/api/v1/projects", (*api).createProject},
+	{http.MethodGet, "/api/v1/projects/{projectId}", (*api).getProject},
+	{http.MethodPatch, "/api/v1/projects/{projectId}", (*api).renameProject},
+	{http.MethodDelete, "/api/v1/projects/{projectId}", (*api).deleteProject},
+	{http.MethodGet, "/api/v1/projects/{projectId}/documents", (*api).listDocuments},
+	{http.MethodPost, "/api/v1/projects/{projectId}/documents", (*api).createDocument},
+	{http.MethodGet, "/api/v1/documents/{documentId}", (*api).getDocument},
+	{http.MethodPatch, "/api/v1/documents/{documentId}", (*api).renameDocument},
+	{http.MethodDelete, "/api/v1/documents/{documentId}", (*api).deleteDocument},
+	{http.MethodGet, "/api/v1/documents/{documentId}/updates", (*api).syncState},
+	{http.MethodPost, "/api/v1/documents/{documentId}/updates", (*api).appendUpdate},
+	{http.MethodPut, "/api/v1/documents/{documentId}/snapshot", (*api).compact},
+	{http.MethodGet, "/api/v1/documents/{documentId}/projection", (*api).getProjection},
+	{http.MethodPut, "/api/v1/documents/{documentId}/projection", (*api).putProjection},
 }
 
 // New returns the API handler.
 func New(opts Options) (http.Handler, error) {
 	if opts.Logger == nil {
 		return nil, fmt.Errorf("%w: Logger is required", ErrInvalidOptions)
+	}
+	if opts.Workspace == nil {
+		return nil, fmt.Errorf("%w: Workspace is required", ErrInvalidOptions)
 	}
 	if opts.MaxBodyBytes < 1 {
 		return nil, fmt.Errorf("%w: MaxBodyBytes must be at least 1", ErrInvalidOptions)
@@ -67,7 +90,7 @@ func New(opts Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &api{logger: opts.Logger, rules: rules}
+	a := &api{logger: opts.Logger, workspace: opts.Workspace, rules: rules}
 
 	mux := http.NewServeMux()
 	allowed := make(map[string][]string)
@@ -93,7 +116,7 @@ func New(opts Options) (http.Handler, error) {
 
 func loadAllRules() (map[int]*screenplay.Rules, error) {
 	rules := make(map[int]*screenplay.Rules, spec.CurrentScreenplayFormatVersion)
-	for version := 1; version <= spec.CurrentScreenplayFormatVersion; version++ {
+	for _, version := range spec.ScreenplayFormatVersions() {
 		r, err := screenplay.LoadRules(version)
 		if err != nil {
 			return nil, fmt.Errorf("load format rules: %w", err)

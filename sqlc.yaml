@@ -1,0 +1,12 @@
+# Generates internal/storage/sqlite/sqlcgen from the schema and queries.
+# Run `sqlc generate` after changing either; the generated code is committed.
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/storage/sqlite/migrations
+    queries: internal/storage/sqlite/queries
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/storage/sqlite/sqlcgen
+        emit_empty_slices: true

@@ -175,13 +175,329 @@ paths:
                     type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: List projects, most recently updated first.
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createProject
+      summary: Create an empty project.
+      requestBody:
+        $ref: "#/components/requestBodies/Title"
+      responses:
+        "201":
+          description: The new project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      summary: Get a project.
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: renameProject
+      summary: Rename a project.
+      requestBody:
+        $ref: "#/components/requestBodies/Title"
+      responses:
+        "200":
+          description: The renamed project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteProject
+      summary: Delete a project with all its documents and their history.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/documents:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listDocuments
+      summary: List a project's documents, oldest first.
+      responses:
+        "200":
+          description: The documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documents]
+                properties:
+                  documents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Document"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createDocument
+      summary: Create an empty document in a project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title]
+              properties:
+                title:
+                  $ref: "#/components/schemas/Title"
+                kind:
+                  $ref: "#/components/schemas/DocumentKind"
+      responses:
+        "201":
+          description: The new document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/documents/{documentId}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      operationId: getDocument
+      summary: Get a document's metadata.
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: renameDocument
+      summary: Rename a document.
+      requestBody:
+        $ref: "#/components/requestBodies/Title"
+      responses:
+        "200":
+          description: The renamed document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteDocument
+      summary: Delete a document and its history.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/documents/{documentId}/updates:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      operationId: getSyncState
+      summary: Get what a client needs to catch up with a document.
+      description: |
+        Returns every update after the `after` cursor. If the cursor is older
+        than the stored snapshot, the snapshot comes first and the updates
+        follow it, because the ones it replaced have been deleted. Apply the
+        snapshot (if any), then the updates in order, then continue from
+        `latestSeq`.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: The newest seq the client has applied. Omit or use 0 to load from scratch.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        "200":
+          description: The snapshot and updates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncState"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: appendUpdate
+      summary: Append one binary Yjs update to the document's log.
+      description: The server stores the update without decoding it (ADR 0002).
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Stored. seq is the update's position in the log.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [seq]
+                properties:
+                  seq:
+                    type: integer
+                    format: int64
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/documents/{documentId}/snapshot:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    put:
+      operationId: compactDocument
+      summary: Replace the updates up to seqThrough with a snapshot.
+      description: |
+        The client computes the merged Yjs state of every update up to and
+        including seqThrough. The server stores it and deletes those updates.
+        Returns 409 if a snapshot at or past seqThrough is already stored, and
+        400 if seqThrough is past the newest update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seqThrough, state]
+              properties:
+                seqThrough:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                state:
+                  type: string
+                  contentEncoding: base64
+      responses:
+        "204":
+          description: Stored.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/documents/{documentId}/projection:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      operationId: getProjection
+      summary: Get the latest screenplay derived from the document.
+      description: Returns 404 if no client has stored one yet.
+      responses:
+        "200":
+          description: The projection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Projection"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putProjection
+      summary: Store the screenplay a client derived from the document.
+      description: |
+        Server-side features (pagination, export) read this (ADR 0002,
+        decision 5). Returns 409 if a projection with a later seqThrough is
+        already stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seqThrough, formatVersion, screenplay]
+              properties:
+                seqThrough:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                stateVector:
+                  type: string
+                  contentEncoding: base64
+                  description: The Yjs state vector the screenplay was derived at.
+                formatVersion:
+                  type: integer
+                  minimum: 1
+                screenplay:
+                  $ref: "#/components/schemas/Screenplay"
+      responses:
+        "204":
+          description: Stored.
+        default:
+          $ref: "#/components/responses/Error"
 components:
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   securitySchemes:
     sidecarToken:
       type: http
       scheme: bearer
       description: The per-launch token printed by the desktop sidecar.
   requestBodies:
+    Title:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              title:
+                $ref: "#/components/schemas/Title"
     ScreenplayRequest:
       required: true
       content:
@@ -202,7 +518,8 @@ components:
       description: |
         The request failed. Status codes: 400 invalid input, 401 missing or
         wrong token, 403 Origin or Host not allowed, 404 unknown endpoint or
-        format version, 405 wrong method, 413 body too large, 415 not JSON,
+        format version, project or document, 405 wrong method, 409 stale
+        snapshot or projection, 413 body too large, 415 wrong media type,
         500 internal error.
       content:
         application/json:
@@ -359,6 +676,108 @@ components:
           type: array
           items:
             type: integer
+    Title:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Trimmed. No control characters.
+    Project:
+      type: object
+      required: [id, title, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DocumentKind:
+      type: string
+      enum: [screenplay]
+      default: screenplay
+    Document:
+      type: object
+      required: [id, projectId, kind, title, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Update:
+      type: object
+      required: [seq, data]
+      properties:
+        seq:
+          type: integer
+          format: int64
+        data:
+          type: string
+          contentEncoding: base64
+          description: A binary Yjs update.
+    Snapshot:
+      type: object
+      required: [seqThrough, state, createdAt]
+      properties:
+        seqThrough:
+          type: integer
+          format: int64
+        state:
+          type: string
+          contentEncoding: base64
+          description: Yjs state including every update up to seqThrough.
+        createdAt:
+          type: string
+          format: date-time
+    SyncState:
+      type: object
+      required: [snapshot, updates, latestSeq]
+      properties:
+        snapshot:
+          oneOf:
+            - $ref: "#/components/schemas/Snapshot"
+            - type: "null"
+        updates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Update"
+        latestSeq:
+          type: integer
+          format: int64
+          description: The cursor to send as `after` next time.
+    Projection:
+      type: object
+      required: [seqThrough, stateVector, formatVersion, screenplay, createdAt]
+      properties:
+        seqThrough:
+          type: integer
+          format: int64
+        stateVector:
+          type: string
+          contentEncoding: base64
+        formatVersion:
+          type: integer
+        screenplay:
+          $ref: "#/components/schemas/Screenplay"
+        createdAt:
+          type: string
+          format: date-time
     ErrorCode:
       type: string
       enum:
@@ -370,6 +789,7 @@ components:
         - body_too_large
         - not_found
         - method_not_allowed
+        - conflict
         - unauthorized
         - forbidden
         - internal_error

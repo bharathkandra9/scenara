@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,8 @@ import (
 
 // Environment variables the desktop shell sets when it launches the sidecar.
 const (
+	EnvDataDir           = "SCENARA_SIDECAR_DATA_DIR"
+	EnvDBBusyTimeout     = "SCENARA_SIDECAR_DB_BUSY_TIMEOUT"
 	EnvListenAddr        = "SCENARA_SIDECAR_LISTEN_ADDR"
 	EnvAllowedOrigins    = "SCENARA_SIDECAR_ALLOWED_ORIGINS"
 	EnvMaxBodyBytes      = "SCENARA_SIDECAR_MAX_BODY_BYTES"
@@ -27,6 +30,11 @@ const (
 
 // Config is the sidecar's validated configuration.
 type Config struct {
+	// DataDir is the absolute path of the directory holding the database,
+	// normally the app's data directory, which the shell supplies.
+	DataDir string
+	// DBBusyTimeout is how long a database write waits for another.
+	DBBusyTimeout time.Duration
 	// ListenAddr is a loopback IP and port. Port 0 picks a free port.
 	ListenAddr string
 	// AllowedOrigins are the exact origins of the shell's webview, such as
@@ -52,6 +60,8 @@ var ErrInvalidConfig = errors.New("sidecar: invalid configuration")
 func LoadConfig(getenv func(string) string) (Config, error) {
 	r := reader{getenv: getenv}
 	cfg := Config{
+		DataDir:           r.str(EnvDataDir, ""),
+		DBBusyTimeout:     r.duration(EnvDBBusyTimeout, 5*time.Second),
 		ListenAddr:        r.str(EnvListenAddr, "127.0.0.1:0"),
 		AllowedOrigins:    r.list(EnvAllowedOrigins),
 		MaxBodyBytes:      r.int64(EnvMaxBodyBytes, 16<<20),
@@ -71,6 +81,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 
 func (c *Config) validate() error {
 	var errs []error
+	if c.DataDir == "" {
+		errs = append(errs, fmt.Errorf("%s is required", EnvDataDir))
+	} else if !filepath.IsAbs(c.DataDir) {
+		errs = append(errs, fmt.Errorf("%s %q must be an absolute path", EnvDataDir, c.DataDir))
+	}
 	host, _, err := net.SplitHostPort(c.ListenAddr)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 		// A host name is refused too: it might not resolve to loopback.
@@ -93,6 +108,7 @@ func (c *Config) validate() error {
 	for name, d := range map[string]time.Duration{
 		EnvReadHeaderTimeout: c.ReadHeaderTimeout, EnvReadTimeout: c.ReadTimeout,
 		EnvWriteTimeout: c.WriteTimeout, EnvIdleTimeout: c.IdleTimeout, EnvShutdownTimeout: c.ShutdownTimeout,
+		EnvDBBusyTimeout: c.DBBusyTimeout,
 	} {
 		if d <= 0 {
 			errs = append(errs, fmt.Errorf("%s must be positive", name))

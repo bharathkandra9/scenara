@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"slices"
 	"strconv"
 
 	"github.com/bharathkandra9/scenara/internal/interchange/fountain"
@@ -61,11 +60,7 @@ type fountainExportResponse struct {
 // --- Handlers -------------------------------------------------------------
 
 func (a *api) health(w http.ResponseWriter, r *http.Request) error {
-	versions := make([]int, 0, len(a.rules))
-	for v := range a.rules {
-		versions = append(versions, v)
-	}
-	slices.Sort(versions)
+	versions := spec.ScreenplayFormatVersions()
 	writeJSON(w, r, a.logger, http.StatusOK, healthResponse{
 		Status: "ok", CurrentFormatVersion: spec.CurrentScreenplayFormatVersion, FormatVersions: versions,
 	})

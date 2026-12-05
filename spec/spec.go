@@ -24,3 +24,13 @@ func ScreenplayFormat(version int) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// ScreenplayFormatVersions lists every published version, oldest first.
+// Versions are numbered 1 to CurrentScreenplayFormatVersion with no gaps.
+func ScreenplayFormatVersions() []int {
+	versions := make([]int, CurrentScreenplayFormatVersion)
+	for i := range versions {
+		versions[i] = i + 1
+	}
+	return versions
+}
