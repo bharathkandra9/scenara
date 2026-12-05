@@ -5,18 +5,37 @@
 //
 // The database is the PostgreSQL in ../compose.yaml, started here with
 // Docker. To use another one, set SCENARA_DEV_DATABASE_URL.
+//
+// Sign-in is the local test provider unless Google credentials are given,
+// in the environment or in ../.env.local (git-ignored):
+//   SCENARA_DEV_GOOGLE_CLIENT_ID, SCENARA_DEV_GOOGLE_CLIENT_SECRET, and
+//   optionally SCENARA_DEV_ALLOWED_EMAIL_DOMAINS (such as example.com).
+// Register http://localhost:1420/auth/callback as the client's redirect URI.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+/** Reads KEY=VALUE lines from ../.env.local; the environment wins. */
+function localEnv() {
+  const file = join(repoRoot, ".env.local");
+  const values = {};
+  if (!existsSync(file)) return values;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m) values[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return values;
+}
+const env = { ...localEnv(), ...process.env };
 // Matches compose.yaml; a development-only password on a local-only port.
 const composeDatabaseUrl = "postgres://scenara:scenara@127.0.0.1:54320/scenara_dev?sslmode=disable";
 
-let databaseUrl = process.env.SCENARA_DEV_DATABASE_URL;
+let databaseUrl = env.SCENARA_DEV_DATABASE_URL;
 if (!databaseUrl) {
   console.log("Starting the development database (docker compose)…");
   const up = spawnSync("docker", ["compose", "up", "-d", "--wait", "postgres"], { cwd: repoRoot, stdio: "inherit" });
@@ -30,7 +49,15 @@ const site = "http://localhost:1420";
 const serverAddr = "127.0.0.1:8787";
 const idpAddr = "127.0.0.1:9400";
 // Only the local development provider accepts this; it is not a real secret.
-const clientSecret = "local-development-only";
+const devClientSecret = "local-development-only";
+
+const google = env.SCENARA_DEV_GOOGLE_CLIENT_ID && env.SCENARA_DEV_GOOGLE_CLIENT_SECRET
+  ? { id: env.SCENARA_DEV_GOOGLE_CLIENT_ID, secret: env.SCENARA_DEV_GOOGLE_CLIENT_SECRET }
+  : undefined;
+if (!google && (env.SCENARA_DEV_GOOGLE_CLIENT_ID || env.SCENARA_DEV_GOOGLE_CLIENT_SECRET)) {
+  console.error("Set both SCENARA_DEV_GOOGLE_CLIENT_ID and SCENARA_DEV_GOOGLE_CLIENT_SECRET to sign in with Google.");
+  process.exit(1);
+}
 
 const children = [];
 const start = (args, env = {}) => {
@@ -57,7 +84,7 @@ process.on("SIGTERM", stop);
 // program it started, which would leave it holding its port.
 const binDir = mkdtempSync(join(tmpdir(), "scenara-dev-"));
 process.on("exit", () => rmSync(binDir, { recursive: true, force: true }));
-for (const cmd of ["scenara-dev-idp", "scenara-server"]) {
+for (const cmd of google ? ["scenara-server"] : ["scenara-dev-idp", "scenara-server"]) {
   const build = spawnSync("go", ["build", "-o", join(binDir, cmd), `./cmd/${cmd}`], { cwd: repoRoot, stdio: "inherit" });
   if (build.status !== 0) {
     console.error(`Could not build ${cmd}.`);
@@ -65,15 +92,24 @@ for (const cmd of ["scenara-dev-idp", "scenara-server"]) {
   }
 }
 
-start([join(binDir, "scenara-dev-idp"), "-addr", idpAddr, "-client-secret", clientSecret, "-redirect-uri", `${site}/auth/callback`]);
-await waitFor(`http://${idpAddr}/.well-known/openid-configuration`);
+const signIn = google
+  ? { issuer: "https://accounts.google.com", clientId: google.id, secret: google.secret, name: "Google" }
+  : { issuer: `http://${idpAddr}`, clientId: "scenara-dev", secret: devClientSecret, name: "" };
+if (google) {
+  console.log("Signing in with Google.");
+} else {
+  start([join(binDir, "scenara-dev-idp"), "-addr", idpAddr, "-client-secret", devClientSecret, "-redirect-uri", `${site}/auth/callback`]);
+  await waitFor(`http://${idpAddr}/.well-known/openid-configuration`);
+}
 start([join(binDir, "scenara-server")], {
   SCENARA_SERVER_LISTEN_ADDR: serverAddr,
   SCENARA_SERVER_PUBLIC_URL: site,
   SCENARA_SERVER_DATABASE_URL: databaseUrl,
-  SCENARA_SERVER_OIDC_ISSUER: `http://${idpAddr}`,
-  SCENARA_SERVER_OIDC_CLIENT_ID: "scenara-dev",
-  SCENARA_SERVER_OIDC_CLIENT_SECRET: clientSecret,
+  SCENARA_SERVER_OIDC_ISSUER: signIn.issuer,
+  SCENARA_SERVER_OIDC_CLIENT_ID: signIn.clientId,
+  SCENARA_SERVER_OIDC_CLIENT_SECRET: signIn.secret,
+  SCENARA_SERVER_OIDC_PROVIDER_NAME: signIn.name,
+  SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS: env.SCENARA_DEV_ALLOWED_EMAIL_DOMAINS ?? "",
 });
 await waitFor(`http://${serverAddr}/readyz`);
 const vite = spawn("pnpm", ["exec", "vite"], {

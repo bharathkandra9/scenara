@@ -30,6 +30,14 @@ func TestMeReportsTheSignedInUser(t *testing.T) {
 	}
 }
 
+func TestMeNamesTheSignInProvider(t *testing.T) {
+	h := newTestAPI(t, Options{SignInProvider: "Google"})
+	me := decode[meResponse](t, do(t, h, http.MethodGet, "/api/v1/me", ""))
+	if me.SignInProvider != "Google" {
+		t.Errorf("signInProvider = %q", me.SignInProvider)
+	}
+}
+
 func TestProjectsCarryTheCallersRole(t *testing.T) {
 	h := newTestAPI(t, Options{})
 	p, _ := createProjectAndDocument(t, h)

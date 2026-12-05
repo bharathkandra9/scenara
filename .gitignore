@@ -9,3 +9,7 @@ web/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/binaries/
+
+# Local secrets for development (web/scripts/dev-with-server.mjs)
+.env.local
+.env.*.local

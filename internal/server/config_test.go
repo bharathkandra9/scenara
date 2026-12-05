@@ -52,6 +52,19 @@ func TestClientSecretFromFile(t *testing.T) {
 	}
 }
 
+func TestSignInSettings(t *testing.T) {
+	env := validEnv()
+	env[EnvOIDCProviderName] = "Google"
+	env[EnvAllowedEmailDomains] = " Studio.Example, @example.com ,"
+	cfg, err := load(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OIDCProviderName != "Google" || strings.Join(cfg.AllowedEmailDomains, " ") != "studio.example example.com" {
+		t.Errorf("provider %q, domains %q", cfg.OIDCProviderName, cfg.AllowedEmailDomains)
+	}
+}
+
 func TestLoadConfigRejects(t *testing.T) {
 	for name, edit := range map[string]func(map[string]string){
 		"no public URL":       func(e map[string]string) { delete(e, EnvPublicURL) },
@@ -67,6 +80,8 @@ func TestLoadConfigRejects(t *testing.T) {
 		"relative web dir":    func(e map[string]string) { e[EnvWebDir] = "web/dist" },
 		"bad duration":        func(e map[string]string) { e[EnvSessionTTL] = "a week" },
 		"zero duration":       func(e map[string]string) { e[EnvLiveMaxDuration] = "0s" },
+		"bad email domain":    func(e map[string]string) { e[EnvAllowedEmailDomains] = "example.com, not a domain" },
+		"long provider name":  func(e map[string]string) { e[EnvOIDCProviderName] = strings.Repeat("x", 41) },
 	} {
 		env := validEnv()
 		edit(env)

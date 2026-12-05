@@ -880,6 +880,11 @@ components:
         live:
           type: boolean
           description: Whether `GET /documents/{documentId}/live` is offered.
+        signInProvider:
+          type: string
+          description: |
+            Where people sign in, such as `Google`, for the sign-in button.
+            Absent when the server does not name its provider.
     LiveMessage:
       type: object
       required: [type]

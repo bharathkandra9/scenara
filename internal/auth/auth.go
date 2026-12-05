@@ -54,6 +54,10 @@ type Config struct {
 	// not verified. Members are added by email, so leave it on unless the
 	// provider verifies every address without saying so.
 	RequireVerifiedEmail bool
+	// AllowedEmailDomains, when not empty, limits sign-in to email
+	// addresses at these domains (lower-case, such as "example.com"), so a
+	// public provider like Google admits only the organisation's accounts.
+	AllowedEmailDomains []string
 	// HTTPClient talks to the provider. It must have a timeout.
 	HTTPClient *http.Client
 	// Now is the clock: time.Now in production.
@@ -81,6 +85,11 @@ func (c Config) validate() error {
 	}
 	if c.Now == nil {
 		problems = append(problems, "Now is required")
+	}
+	for _, d := range c.AllowedEmailDomains {
+		if !ValidDomain(d) {
+			problems = append(problems, fmt.Sprintf("allowed email domain %q must be a lower-case domain such as example.com", d))
+		}
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("auth: %s", strings.Join(problems, "; "))
@@ -152,6 +161,27 @@ func (s *Service) setCookie(w http.ResponseWriter, name, value string, maxAge ti
 		Name: name, Value: value, Path: "/", MaxAge: seconds,
 		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// ValidDomain reports whether d looks like a lower-case DNS domain with at
+// least two labels, such as example.com. It guards against configuration
+// mistakes; it does not check that the domain exists.
+func ValidDomain(d string) bool {
+	labels := strings.Split(d, ".")
+	if len(labels) < 2 || len(d) > 253 {
+		return false
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for _, r := range l {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func hash(token string) []byte {
