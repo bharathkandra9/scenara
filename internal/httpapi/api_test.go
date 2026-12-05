@@ -7,11 +7,32 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/bharathkandra9/scenara/internal/storage/sqlite"
+	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
 )
+
+// newTestWorkspace returns a workspace service on a fresh SQLite database.
+func newTestWorkspace(t *testing.T) *workspace.Service {
+	t.Helper()
+	store, err := sqlite.Open(t.Context(), sqlite.Options{
+		Path: filepath.Join(t.TempDir(), "scenara.db"), BusyTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now)
+}
 
 func newTestAPI(t *testing.T, opts Options) http.Handler {
 	t.Helper()
@@ -20,6 +41,9 @@ func newTestAPI(t *testing.T, opts Options) http.Handler {
 	}
 	if opts.MaxBodyBytes == 0 {
 		opts.MaxBodyBytes = 1 << 20
+	}
+	if opts.Workspace == nil {
+		opts.Workspace = newTestWorkspace(t)
 	}
 	h, err := New(opts)
 	if err != nil {
@@ -73,9 +97,11 @@ const sample = `{"screenplay":{"elements":[
 
 func TestNewRejectsInvalidOptions(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
+	ws := newTestWorkspace(t)
 	for name, opts := range map[string]Options{
-		"no logger":   {MaxBodyBytes: 1},
-		"no body cap": {Logger: logger},
+		"no logger":    {MaxBodyBytes: 1, Workspace: ws},
+		"no body cap":  {Logger: logger, Workspace: ws},
+		"no workspace": {Logger: logger, MaxBodyBytes: 1},
 	} {
 		if _, err := New(opts); err == nil {
 			t.Errorf("%s: New succeeded", name)

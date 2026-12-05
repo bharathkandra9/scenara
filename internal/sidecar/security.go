@@ -93,7 +93,7 @@ func setCORSHeaders(h http.Header, origin string) {
 }
 
 func setPreflightHeaders(h http.Header) {
-	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+httpapi.RequestIDHeader)
 	h.Set("Access-Control-Max-Age", strconv.Itoa(corsMaxAge))
 }

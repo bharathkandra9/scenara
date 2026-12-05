@@ -9,18 +9,35 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bharathkandra9/scenara/internal/httpapi"
+	"github.com/bharathkandra9/scenara/internal/workspace"
+	"github.com/bharathkandra9/scenara/spec"
 )
 
 const testOrigin = "tauri://localhost"
 
+// testDataDir is an absolute path for config tests that never open it.
+var testDataDir = filepath.Join(os.TempDir(), "scenara-config-test")
+
+// env returns a getenv over values, with a data directory unless values
+// sets one (to "" to test that it is required).
 func env(values map[string]string) func(string) string {
-	return func(name string) string { return values[name] }
+	return func(name string) string {
+		if v, ok := values[name]; ok {
+			return v
+		}
+		if name == EnvDataDir {
+			return testDataDir
+		}
+		return ""
+	}
 }
 
 func TestLoadConfigDefaults(t *testing.T) {
@@ -57,6 +74,9 @@ func TestLoadConfigRejects(t *testing.T) {
 		"bad log level":        with(EnvLogLevel, "loud"),
 		"ipv6 non-loopback":    with(EnvListenAddr, "[::]:0"),
 		"origins still needed": with(EnvAllowedOrigins, ""),
+		"no data dir":          with(EnvDataDir, ""),
+		"relative data dir":    with(EnvDataDir, "data"),
+		"bad busy timeout":     with(EnvDBBusyTimeout, "0s"),
 	}
 	for name, values := range tests {
 		if _, err := LoadConfig(env(values)); !errors.Is(err, ErrInvalidConfig) {
@@ -73,9 +93,19 @@ func TestLoadConfigRejects(t *testing.T) {
 
 func TestGuard(t *testing.T) {
 	const token = "s3cret-token-value"
+	store, err := openStore(t.Context(), Config{DataDir: t.TempDir(), DBBusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	h, err := httpapi.New(httpapi.Options{
 		Logger:       slog.New(slog.DiscardHandler),
 		MaxBodyBytes: 1 << 20,
+		Workspace:    workspace.NewService(store, spec.ScreenplayFormatVersions(), time.Now),
 		Guard:        guard(token, []string{testOrigin}, slog.New(slog.DiscardHandler)),
 	})
 	if err != nil {
@@ -135,7 +165,7 @@ func TestGuard(t *testing.T) {
 // handshake, the shell's end of stdin, and a channel with Run's result.
 func startSidecar(t *testing.T, ctx context.Context, logs io.Writer) (Handshake, *io.PipeWriter, <-chan error) {
 	t.Helper()
-	cfg, err := LoadConfig(env(map[string]string{EnvAllowedOrigins: testOrigin}))
+	cfg, err := LoadConfig(env(map[string]string{EnvAllowedOrigins: testOrigin, EnvDataDir: t.TempDir()}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +256,7 @@ func TestRunStopsWhenContextIsCancelled(t *testing.T) {
 }
 
 func TestRunFailsOnBadListenAddress(t *testing.T) {
-	cfg, err := LoadConfig(env(map[string]string{EnvAllowedOrigins: testOrigin}))
+	cfg, err := LoadConfig(env(map[string]string{EnvAllowedOrigins: testOrigin, EnvDataDir: t.TempDir()}))
 	if err != nil {
 		t.Fatal(err)
 	}
