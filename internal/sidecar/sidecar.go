@@ -1,0 +1,125 @@
+// Package sidecar is the desktop platform adapter for the Go backend: it
+// serves the shared API (package httpapi) to the desktop shell that
+// launched it, and to nothing else.
+//
+// Launch protocol:
+//
+//  1. The shell starts the sidecar with its configuration in the
+//     environment (see config.go) and keeps the sidecar's stdin open.
+//  2. The sidecar listens on a loopback port and writes one JSON line, a
+//     Handshake, to stdout. The token in it is created fresh for this launch
+//     and is never written anywhere else.
+//  3. The shell's webview sends every request with that token.
+//  4. When the shell exits, the sidecar's stdin closes and the sidecar shuts
+//     down. SIGINT and SIGTERM also shut it down.
+package sidecar
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+
+	"github.com/bharathkandra9/scenara/internal/httpapi"
+)
+
+// HandshakeProtocol is the version of the Handshake line.
+const HandshakeProtocol = 1
+
+// Handshake is the single line the sidecar writes to stdout once it is ready.
+type Handshake struct {
+	Protocol int    `json:"protocol"`
+	URL      string `json:"url"`
+	Token    string `json:"token"`
+}
+
+// Run serves the API until ctx is cancelled or parent (the shell's end of
+// stdin) closes, then shuts down gracefully. It writes the Handshake to
+// handshake once the listener is ready.
+//
+// The goroutine watching parent ends when parent closes. A blocked read on
+// os.Stdin cannot be interrupted, so if Run returns for another reason that
+// goroutine lives on until the process exits, which follows immediately.
+func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writer, parent io.Reader) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	token := rand.Text() // 128 bits from crypto/rand
+	handler, err := httpapi.New(httpapi.Options{
+		Logger:       logger,
+		MaxBodyBytes: cfg.MaxBodyBytes,
+		Guard:        guard(token, cfg.AllowedOrigins, logger),
+	})
+	if err != nil {
+		return fmt.Errorf("build API: %w", err)
+	}
+
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
+	}
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+
+	if cfg.ExitOnStdinClose && parent != nil {
+		go func() {
+			// Any read error means the shell is gone, the same as EOF.
+			_, err := io.Copy(io.Discard, parent)
+			logger.Info("shell closed stdin; shutting down", "error", err)
+			cancel()
+		}()
+	}
+
+	url := "http://" + listener.Addr().String()
+	if err := writeHandshake(handshake, Handshake{Protocol: HandshakeProtocol, URL: url, Token: token}); err != nil {
+		cancel()
+		return errors.Join(err, shutdown(server, served, cfg, logger))
+	}
+	logger.Info("sidecar ready", "url", url)
+
+	select {
+	case <-ctx.Done():
+		return shutdown(server, served, cfg, logger)
+	case err := <-served:
+		return fmt.Errorf("serve: %w", err)
+	}
+}
+
+func writeHandshake(w io.Writer, h Handshake) error {
+	line, err := json.Marshal(h)
+	if err != nil {
+		return fmt.Errorf("encode handshake: %w", err)
+	}
+	if _, err := w.Write(append(line, '\n')); err != nil {
+		return fmt.Errorf("write handshake: %w", err)
+	}
+	return nil
+}
+
+// shutdown stops accepting connections and waits, up to the configured
+// timeout, for requests in flight to finish.
+func shutdown(server *http.Server, served <-chan error, cfg Config, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	logger.Info("shutting down")
+	if err := server.Shutdown(ctx); err != nil {
+		return fmt.Errorf("shut down: %w", err)
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", err)
+	}
+	return nil
+}
