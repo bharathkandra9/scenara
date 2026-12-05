@@ -1,4 +1,4 @@
-# Generates internal/storage/sqlite/sqlcgen from the schema and queries.
+# Generates the query code for both stores from their schemas and queries.
 # Run `sqlc generate` after changing either; the generated code is committed.
 version: "2"
 sql:
@@ -10,3 +10,17 @@ sql:
         package: sqlcgen
         out: internal/storage/sqlite/sqlcgen
         emit_empty_slices: true
+  - engine: postgresql
+    schema: internal/storage/postgres/migrations
+    queries: internal/storage/postgres/queries
+    gen:
+      go:
+        package: pgsqlc
+        out: internal/storage/postgres/pgsqlc
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - db_type: uuid
+            go_type: string
+          - db_type: timestamptz
+            go_type: time.Time

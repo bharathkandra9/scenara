@@ -28,5 +28,13 @@ export async function createDesktopPlatform(): Promise<Platform> {
         suggestedName, filterName: filter.name, extensions: filter.extensions, text,
       });
     },
+    // The desktop has one user, no accounts and no other writers to hear from.
+    liveUrl: () => null,
+    signIn() {
+      throw new Error("the desktop app has no sign-in");
+    },
+    signOut() {
+      return Promise.reject(new Error("the desktop app has no sign-in"));
+    },
   };
 }

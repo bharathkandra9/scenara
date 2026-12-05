@@ -7,9 +7,10 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bharathkandra9/scenara/internal/envconfig"
 )
 
 // Environment variables the desktop shell sets when it launches the sidecar.
@@ -58,22 +59,22 @@ var ErrInvalidConfig = errors.New("sidecar: invalid configuration")
 // LoadConfig reads the configuration from getenv (os.Getenv in production),
 // applying defaults for anything unset, and validates it.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	r := reader{getenv: getenv}
+	r := envconfig.New(getenv)
 	cfg := Config{
-		DataDir:           r.str(EnvDataDir, ""),
-		DBBusyTimeout:     r.duration(EnvDBBusyTimeout, 5*time.Second),
-		ListenAddr:        r.str(EnvListenAddr, "127.0.0.1:0"),
-		AllowedOrigins:    r.list(EnvAllowedOrigins),
-		MaxBodyBytes:      r.int64(EnvMaxBodyBytes, 16<<20),
-		ReadHeaderTimeout: r.duration(EnvReadHeaderTimeout, 5*time.Second),
-		ReadTimeout:       r.duration(EnvReadTimeout, 30*time.Second),
-		WriteTimeout:      r.duration(EnvWriteTimeout, 60*time.Second),
-		IdleTimeout:       r.duration(EnvIdleTimeout, 120*time.Second),
-		ShutdownTimeout:   r.duration(EnvShutdownTimeout, 10*time.Second),
-		LogLevel:          r.level(EnvLogLevel, slog.LevelInfo),
-		ExitOnStdinClose:  r.bool(EnvExitOnStdinClose, true),
+		DataDir:           r.Str(EnvDataDir, ""),
+		DBBusyTimeout:     r.Duration(EnvDBBusyTimeout, 5*time.Second),
+		ListenAddr:        r.Str(EnvListenAddr, "127.0.0.1:0"),
+		AllowedOrigins:    r.List(EnvAllowedOrigins),
+		MaxBodyBytes:      r.Int64(EnvMaxBodyBytes, 16<<20),
+		ReadHeaderTimeout: r.Duration(EnvReadHeaderTimeout, 5*time.Second),
+		ReadTimeout:       r.Duration(EnvReadTimeout, 30*time.Second),
+		WriteTimeout:      r.Duration(EnvWriteTimeout, 60*time.Second),
+		IdleTimeout:       r.Duration(EnvIdleTimeout, 120*time.Second),
+		ShutdownTimeout:   r.Duration(EnvShutdownTimeout, 10*time.Second),
+		LogLevel:          r.Level(EnvLogLevel, slog.LevelInfo),
+		ExitOnStdinClose:  r.Bool(EnvExitOnStdinClose, true),
 	}
-	if err := errors.Join(append(r.errs, cfg.validate())...); err != nil {
+	if err := errors.Join(append(r.Errs(), cfg.validate())...); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return cfg, nil
@@ -126,85 +127,4 @@ func normalizeOrigin(origin string) (string, error) {
 		return "", fmt.Errorf("origin %q must be scheme://host[:port]", origin)
 	}
 	return strings.ToLower(u.Scheme + "://" + u.Host), nil
-}
-
-// reader parses environment values, collecting every problem rather than
-// stopping at the first.
-type reader struct {
-	getenv func(string) string
-	errs   []error
-}
-
-func (r *reader) raw(name string) (string, bool) {
-	v := strings.TrimSpace(r.getenv(name))
-	return v, v != ""
-}
-
-func (r *reader) str(name, fallback string) string {
-	if v, ok := r.raw(name); ok {
-		return v
-	}
-	return fallback
-}
-
-func (r *reader) list(name string) []string {
-	v, ok := r.raw(name)
-	if !ok {
-		return nil
-	}
-	var items []string
-	for item := range strings.SplitSeq(v, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
-}
-
-func (r *reader) int64(name string, fallback int64) int64 {
-	v, ok := r.raw(name)
-	if !ok {
-		return fallback
-	}
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s %q is not an integer", name, v))
-	}
-	return n
-}
-
-func (r *reader) duration(name string, fallback time.Duration) time.Duration {
-	v, ok := r.raw(name)
-	if !ok {
-		return fallback
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s %q is not a duration such as 30s", name, v))
-	}
-	return d
-}
-
-func (r *reader) bool(name string, fallback bool) bool {
-	v, ok := r.raw(name)
-	if !ok {
-		return fallback
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s %q is not true or false", name, v))
-	}
-	return b
-}
-
-func (r *reader) level(name string, fallback slog.Level) slog.Level {
-	v, ok := r.raw(name)
-	if !ok {
-		return fallback
-	}
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(v)); err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s %q is not debug, info, warn or error", name, v))
-	}
-	return level
 }

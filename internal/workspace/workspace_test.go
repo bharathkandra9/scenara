@@ -18,14 +18,14 @@ type rejectingStore struct {
 }
 
 func newTestService() *Service {
-	return NewService(rejectingStore{}, []int{1}, func() time.Time { return time.Unix(0, 0) })
+	return NewService(rejectingStore{}, Options{FormatVersions: []int{1}, Now: func() time.Time { return time.Unix(0, 0) }})
 }
 
 const validUUID = "0190f3c4-0000-7000-8000-000000000000"
 
 func TestValidationRejectsBeforeStorage(t *testing.T) {
 	s := newTestService()
-	ctx := context.Background()
+	ctx := WithActor(context.Background(), LocalActor())
 	valid := screenplay.Screenplay{Elements: []screenplay.Element{}}
 	tests := []struct {
 		name string
@@ -62,3 +62,56 @@ func TestValidationRejectsBeforeStorage(t *testing.T) {
 		})
 	}
 }
+
+func TestAccessWithoutMembers(t *testing.T) {
+	s := newTestService()
+	anonymous := context.Background()
+	user := WithActor(context.Background(), UserActor(validUUID))
+	local := WithActor(context.Background(), LocalActor())
+	tests := []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"nobody signed in", get(s.ListProjects(anonymous)), ErrUnauthenticated},
+		{"nobody creates", get(s.CreateProject(anonymous, "x")), ErrUnauthenticated},
+		{"nobody reads", get(s.GetProject(anonymous, validUUID)), ErrUnauthenticated},
+		// A user actor on a single-user deployment is refused, never let through.
+		{"user lists", get(s.ListProjects(user)), ErrForbidden},
+		{"user creates", get(s.CreateProject(user, "x")), ErrForbidden},
+		{"user reads", get(s.GetProject(user, validUUID)), ErrForbidden},
+		{"list members", get(s.ListMembers(local, validUUID)), ErrUnsupported},
+		{"add a member", get(s.SetMember(local, validUUID, "a@example.com", RoleViewer)), ErrUnsupported},
+		{"remove a member", s.RemoveMember(local, validUUID, validUUID), ErrUnsupported},
+	}
+	for _, tt := range tests {
+		if !errors.Is(tt.err, tt.want) {
+			t.Errorf("%s: err = %v, want %v", tt.name, tt.err, tt.want)
+		}
+	}
+	if s.SupportsSharing() {
+		t.Error("a service without a member store supports sharing")
+	}
+}
+
+func TestRolePermissions(t *testing.T) {
+	want := map[Role][3]bool{ // read, write, manage
+		RoleViewer: {true, false, false},
+		RoleEditor: {true, true, false},
+		RoleOwner:  {true, true, true},
+		"admin":    {false, false, false},
+	}
+	for role, perms := range want {
+		for p, allowed := range perms {
+			if got := role.allows(permission(p)); got != allowed {
+				t.Errorf("%s allows %d = %v, want %v", role, p, got, allowed)
+			}
+		}
+	}
+	if Role("admin").Valid() || !RoleEditor.Valid() {
+		t.Error("Valid is wrong")
+	}
+}
+
+// get drops a call's value, keeping its error.
+func get[T any](_ T, err error) error { return err }

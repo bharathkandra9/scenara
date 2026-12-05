@@ -21,11 +21,13 @@ export const elementLabels: Record<ElementType, string> = {
 export interface ScreenplayEditorProps {
   doc: Y.Doc;
   rules: Rules;
-  /** Called after each change with the document's elements. */
+  /** False for people who may read the document but not change it. */
+  editable: boolean;
+  /** Called after each change, local or remote, with the document's elements. */
   onChange: (elements: Element[]) => void;
 }
 
-export function ScreenplayEditor({ doc, rules, onChange }: ScreenplayEditorProps) {
+export function ScreenplayEditor({ doc, rules, editable, onChange }: ScreenplayEditorProps) {
   const editor = useEditor(
     {
       extensions: [
@@ -36,10 +38,11 @@ export function ScreenplayEditor({ doc, rules, onChange }: ScreenplayEditorProps
       // Create the editor after render: binding to the Y.Doc fires an update
       // straight away, which must not reach the parent mid-render.
       immediatelyRender: false,
+      editable,
       editorProps: { attributes: { class: "sp-editor", spellcheck: "true", "aria-label": "Screenplay" } },
       onUpdate: ({ editor }) => onChange(docToElements(editor.state.doc)),
     },
-    [doc, rules],
+    [doc, rules, editable],
   );
 
   const type = useEditorState({ editor, selector: ({ editor }) => (editor ? currentType(editor) : "action") }) ?? "action";
@@ -50,14 +53,14 @@ export function ScreenplayEditor({ doc, rules, onChange }: ScreenplayEditorProps
   useEffect(() => {
     if (!editor) return;
     onChange(docToElements(editor.state.doc));
-    editor.commands.focus("start");
+    if (editor.isEditable) editor.commands.focus("start");
     // onChange is the parent's callback; reporting once per editor is enough.
   }, [editor]);
 
   return (
     <div className="editor-area">
       <style>{css}</style>
-      <div className="editor-toolbar">
+      {editable && <div className="editor-toolbar">
         <label>
           Element{" "}
           <select
@@ -72,7 +75,7 @@ export function ScreenplayEditor({ doc, rules, onChange }: ScreenplayEditorProps
           </select>
         </label>
         <span className="muted hint">Enter: next element · Tab: change type · Shift-Enter: line break</span>
-      </div>
+      </div>}
       <div className="paper" style={{ width: `calc(${rules.page.width}ch + 3in)` }}>
         <EditorContent editor={editor} />
       </div>

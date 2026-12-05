@@ -1,0 +1,69 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Store errors.
+var (
+	// ErrNotFound means no such session or sign-in, or it has expired.
+	ErrNotFound = errors.New("not found")
+	// ErrEmailTaken means another account already uses the email address.
+	ErrEmailTaken = errors.New("email address belongs to another account")
+)
+
+// User is a signed-in person, as the rest of the application sees them.
+type User struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+// Identity is what the identity provider says about the person signing in.
+type Identity struct {
+	Issuer  string
+	Subject string
+	Email   string
+	Name    string
+}
+
+// Login is a sign-in in progress, kept between the redirect to the
+// identity provider and its callback.
+type Login struct {
+	StateHash []byte
+	Verifier  string // the PKCE code verifier
+	Nonce     string
+	ReturnTo  string // a path on this site
+	ExpiresAt time.Time
+}
+
+// Session is a signed-in browser. Only a hash of its token is stored.
+type Session struct {
+	TokenHash []byte
+	UserID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// Store persists accounts, sessions and sign-ins in progress.
+type Store interface {
+	// UpsertUser finds the user by (Issuer, Subject), creating them or
+	// updating their email and name. It returns ErrEmailTaken if another
+	// user has the email.
+	UpsertUser(ctx context.Context, id Identity, at time.Time) (User, error)
+
+	CreateSession(ctx context.Context, s Session) error
+	// SessionUser returns the user of an unexpired session, or ErrNotFound.
+	SessionUser(ctx context.Context, tokenHash []byte, now time.Time) (User, error)
+	DeleteSession(ctx context.Context, tokenHash []byte) error
+
+	CreateLogin(ctx context.Context, l Login) error
+	// TakeLogin returns and deletes an unexpired sign-in, so each is used
+	// once. It returns ErrNotFound if there is none.
+	TakeLogin(ctx context.Context, stateHash []byte, now time.Time) (Login, error)
+
+	// DeleteExpired removes expired sessions and sign-ins.
+	DeleteExpired(ctx context.Context, now time.Time) error
+}

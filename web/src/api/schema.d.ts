@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is signed in, and what this server offers. */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/format-specs/screenplay/{version}": {
         parameters: {
             query?: never;
@@ -175,6 +192,54 @@ export interface paths {
         patch: operations["renameProject"];
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** List a project's members, by email. Any member may. */
+        get: operations["listMembers"];
+        put?: never;
+        /**
+         * Add a member, or change a member's role. Owners only.
+         * @description The person is found by email, ignoring case, and must have signed
+         *     in at least once; otherwise 404. A change that would leave the
+         *     project without an owner answers 400.
+         */
+        post: operations["setMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member. Owners may remove anyone; members may remove themselves.
+         * @description Removing the last owner answers 400.
+         */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/documents": {
         parameters: {
             query?: never;
@@ -240,6 +305,37 @@ export interface paths {
          * @description The server stores the update without decoding it (ADR 0002).
          */
         post: operations["appendUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Hear about a document's new updates as they arrive (WebSocket).
+         * @description Upgrades to a WebSocket. The server sends `LiveMessage` objects as
+         *     JSON text frames; the client sends nothing. On each message, and on
+         *     connecting, fetch `GET /updates` after your cursor. The messages
+         *     carry no document data, so a missed one only delays catching up.
+         *
+         *     The server closes the connection with code 4000 when it has been
+         *     open for the server's maximum duration, and 1008 when the caller
+         *     loses access. Reconnect after 4000 and after network failures, with
+         *     backoff. Answers 404 where live updates are not offered (the
+         *     desktop sidecar).
+         */
+        get: operations["watchDocument"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -378,6 +474,48 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            role?: components["schemas"]["Role"];
+        };
+        /**
+         * @description The caller's role in a project. The desktop's single user is always
+         *     `owner`.
+         * @enum {string}
+         */
+        Role: "viewer" | "editor" | "owner";
+        Member: {
+            /** Format: uuid */
+            userId: string;
+            email: string;
+            name: string;
+            role: components["schemas"]["Role"];
+        };
+        User: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            name: string;
+        };
+        Me: {
+            /** @description The signed-in user. Null when nobody is, and always on the desktop. */
+            user: components["schemas"]["User"] | null;
+            /**
+             * @description Whether this server has accounts. If true and `user` is null,
+             *     send the user to `/auth/login?returnTo=<path>` to sign in.
+             */
+            accounts: boolean;
+            /** @description Whether `GET /documents/{documentId}/live` is offered. */
+            live: boolean;
+        };
+        LiveMessage: {
+            /**
+             * @description `updated`: updates up to `latestSeq` exist. `resync`: some
+             *     announcements may have been lost. Either way, fetch updates
+             *     after your cursor.
+             * @enum {string}
+             */
+            type: "updated" | "resync";
+            /** Format: int64 */
+            latestSeq?: number;
         };
         /**
          * @default screenplay
@@ -443,10 +581,12 @@ export interface components {
     responses: {
         /**
          * @description The request failed. Status codes: 400 invalid input, 401 missing or
-         *     wrong token, 403 Origin or Host not allowed, 404 unknown endpoint or
-         *     format version, project or document, 405 wrong method, 409 stale
-         *     snapshot or projection, 413 body too large, 415 wrong media type,
-         *     500 internal error.
+         *     wrong token, or not signed in, 403 Origin or Host not allowed, or
+         *     the caller's role does not allow the action, 404 unknown endpoint or
+         *     format version, or a project or document that does not exist or the
+         *     caller is not a member of, 405 wrong method, 409 stale snapshot or
+         *     projection, 413 body too large, 415 wrong media type, 500 internal
+         *     error.
          */
         Error: {
             headers: {
@@ -500,6 +640,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller and the server's capabilities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             default: components["responses"]["Error"];
@@ -762,6 +923,84 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        members: components["schemas"]["Member"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    role: components["schemas"]["Role"];
+                };
+            };
+        };
+        responses: {
+            /** @description The member as now stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listDocuments: {
         parameters: {
             query?: never;
@@ -935,6 +1174,29 @@ export interface operations {
                         /** Format: int64 */
                         seq: number;
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    watchDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching to the WebSocket protocol. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMessage"];
                 };
             };
             default: components["responses"]["Error"];

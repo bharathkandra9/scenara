@@ -139,8 +139,12 @@ func toProject(p sqlcgen.Project) workspace.Project {
 	return workspace.Project{ID: p.ID, Title: p.Title, CreatedAt: fromMillis(p.CreatedAt), UpdatedAt: fromMillis(p.UpdatedAt)}
 }
 
-// CreateProject implements workspace.Store.
-func (s *Store) CreateProject(ctx context.Context, p workspace.Project) (workspace.Project, error) {
+// CreateProject implements workspace.Store. The desktop database has one
+// user and no memberships, so owner must be empty.
+func (s *Store) CreateProject(ctx context.Context, p workspace.Project, owner string) (workspace.Project, error) {
+	if owner != "" {
+		return workspace.Project{}, errors.New("create project: this store has no users")
+	}
 	row, err := s.q.CreateProject(ctx, sqlcgen.CreateProjectParams{
 		ID: p.ID, Title: p.Title, CreatedAt: millis(p.CreatedAt), UpdatedAt: millis(p.UpdatedAt),
 	})

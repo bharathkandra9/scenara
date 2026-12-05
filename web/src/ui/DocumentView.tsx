@@ -5,6 +5,7 @@ import { readTitlePage } from "../editor/model";
 import { ScreenplayEditor } from "../editor/ScreenplayEditor";
 import type { Platform } from "../platform";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../sync/documentSync";
+import { LiveFeed, defaultLiveFeedOptions } from "../sync/liveFeed";
 import { PagesView } from "./PagesView";
 import { fountainFilter } from "./ProjectView";
 import { errorMessage, useAsync } from "./useAsync";
@@ -22,44 +23,60 @@ const statusLabels: Record<SyncStatus, string> = {
 export interface DocumentViewProps {
   api: ApiClient;
   platform: Platform;
+  /** Whether the server announces other people's changes as they happen. */
+  live: boolean;
   documentId: string;
   onBack: () => void;
 }
 
-export function DocumentView({ api, platform, documentId, onBack }: DocumentViewProps) {
+export function DocumentView({ api, platform, live, documentId, onBack }: DocumentViewProps) {
   const rules = useMemo(() => loadRules(currentFormatVersion), []);
   const [status, setStatus] = useState<SyncStatus>("loading");
   const [mode, setMode] = useState<"write" | "pages">("write");
   const [elements, setElements] = useState<Element[]>([]);
   const [error, setError] = useState<string>();
+  const [connected, setConnected] = useState(false);
   const projectionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [session] = useAsync(async () => {
     const meta = await api.getDocument(documentId);
+    const project = await api.getProject(meta.projectId);
     const sync = new DocumentSync(api, documentId, {
       ...defaultSyncOptions,
       onStatus: setStatus,
       onError: (e) => setError(errorMessage(e)),
     });
     await sync.load();
-    return { meta, sync };
+    // The desktop's single user is always an owner.
+    return { meta, sync, readOnly: project.role === "viewer" };
   }, [api, documentId]);
 
-  // Stop syncing (sending anything queued) when the view closes.
+  // Hear about other people's changes, and stop syncing (sending anything
+  // queued) when the view closes.
   useEffect(() => {
     if (session.status !== "ready") return;
     const { sync } = session.value;
+    const url = live ? platform.liveUrl(`/api/v1/documents/${encodeURIComponent(documentId)}/live`) : null;
+    const feed = url
+      ? new LiveFeed(url, (latestSeq) => void sync.catchUp(latestSeq), {
+          ...defaultLiveFeedOptions,
+          onConnected: setConnected,
+          onAccessEnded: () => setError("You no longer have access to this document."),
+        })
+      : undefined;
+    feed?.start();
     return () => {
+      feed?.stop();
       clearTimeout(projectionTimer.current);
       void sync.destroy();
     };
-  }, [session]);
+  }, [session, live, platform, documentId]);
 
   const pages = useMemo(() => paginate(rules, elements), [rules, elements]);
 
   const onChange = (next: Element[]) => {
     setElements(next);
-    if (session.status !== "ready") return;
+    if (session.status !== "ready" || session.value.readOnly) return;
     const { sync } = session.value;
     clearTimeout(projectionTimer.current);
     projectionTimer.current = setTimeout(() => {
@@ -101,12 +118,21 @@ export function DocumentView({ api, platform, documentId, onBack }: DocumentView
           <button aria-pressed={mode === "pages"} onClick={() => setMode("pages")}>Pages</button>
         </div>
         <span className="muted">{pages.length} {pages.length === 1 ? "page" : "pages"}</span>
-        <span className={status === "retrying" ? "status warn" : "status"} aria-live="polite">{statusLabels[status]}</span>
+        {session.value.readOnly ? (
+          <span className="status">Read only</span>
+        ) : (
+          <span className={status === "retrying" ? "status warn" : "status"} aria-live="polite">{statusLabels[status]}</span>
+        )}
+        {live && (
+          <span className={connected ? "live on" : "live"} title={connected ? "Other people's changes appear as they are made" : "Reconnecting to hear about other people's changes"}>
+            {connected ? "Live" : "Offline"}
+          </span>
+        )}
         <button onClick={exportFountain}>Export Fountain…</button>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       <div hidden={mode !== "write"}>
-        <ScreenplayEditor doc={session.value.sync.doc} rules={rules} onChange={onChange} />
+        <ScreenplayEditor doc={session.value.sync.doc} rules={rules} editable={!session.value.readOnly} onChange={onChange} />
       </div>
       {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
     </main>

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/bharathkandra9/scenara/internal/httpapi"
+	"github.com/bharathkandra9/scenara/internal/workspace"
 )
 
 // corsMaxAge is how long, in seconds, a browser may cache a preflight answer.
@@ -26,7 +27,8 @@ const corsMaxAge = 600
 //     clients, which still need the token.
 //  3. A CORS preflight from an allowed origin is answered without a token,
 //     because browsers never send credentials on preflights.
-//  4. Every other request needs Authorization: Bearer <token>.
+//  4. Every other request needs Authorization: Bearer <token>. It then acts
+//     as the local actor, the only user of the desktop workspace.
 func guard(token string, allowedOrigins []string, logger *slog.Logger) func(http.Handler) http.Handler {
 	want := []byte(token)
 	return func(next http.Handler) http.Handler {
@@ -53,7 +55,7 @@ func guard(token string, allowedOrigins []string, logger *slog.Logger) func(http
 				deny(w, r, logger, http.StatusUnauthorized, httpapi.CodeUnauthorized, "missing or invalid token")
 				return
 			}
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(workspace.WithActor(r.Context(), workspace.LocalActor())))
 		})
 	}
 }

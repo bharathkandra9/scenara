@@ -11,6 +11,10 @@ export type Projection = Schemas["Projection"];
 export type Screenplay = Schemas["Screenplay"];
 export type Pagination = Schemas["Pagination"];
 export type Statistics = Schemas["Statistics"];
+export type Role = Schemas["Role"];
+export type Member = Schemas["Member"];
+export type Me = Schemas["Me"];
+export type LiveMessage = Schemas["LiveMessage"];
 
 /** Sends a request to the backend; platforms add the base URL and auth. */
 export interface Transport {
@@ -32,6 +36,27 @@ export class ApiError extends Error {
 
 export class ApiClient {
   constructor(private readonly transport: Transport) {}
+
+  // --- Accounts and sharing -------------------------------------------------
+
+  /** Who is signed in, and what this server offers. Needs no sign-in. */
+  me(): Promise<Me> {
+    return this.json("GET", "/api/v1/me");
+  }
+
+  async listMembers(projectId: string): Promise<Member[]> {
+    const path = `/api/v1/projects/${encodeURIComponent(projectId)}/members`;
+    return (await this.json<{ members: Member[] }>("GET", path)).members;
+  }
+
+  /** Adds a member by email, or changes their role. */
+  setMember(projectId: string, email: string, role: Role): Promise<Member> {
+    return this.json("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/members`, { email, role });
+  }
+
+  async removeMember(projectId: string, userId: string): Promise<void> {
+    await this.send("DELETE", `/api/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`);
+  }
 
   // --- Projects and documents ---------------------------------------------
 
