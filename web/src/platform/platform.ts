@@ -18,6 +18,11 @@ export interface Platform {
   readonly kind: "desktop" | "web";
   /** Reaches the backend: the local sidecar on desktop, the hosted service on the web. */
   readonly transport: Transport;
+  /**
+   * How the app keeps its route in the URL: the path on the web, where the
+   * server answers any path with the app, or the hash where it cannot.
+   */
+  readonly routing: "browser" | "hash";
   /** Asks the user for a text file. Resolves to null if they cancel. */
   openTextFile(filter: FileFilter): Promise<OpenedFile | null>;
   /** Saves text where the user chooses. Resolves to false if they cancel. */

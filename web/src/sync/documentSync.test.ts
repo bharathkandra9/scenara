@@ -212,3 +212,16 @@ describe("DocumentSync.catchUp", () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("DocumentSync lifecycle", () => {
+  it("does nothing more when destroyed while loading", async () => {
+    const server = new FakeServer();
+    const statuses: SyncStatus[] = [];
+    const sync = new DocumentSync(server, "doc", options({ onStatus: (s) => statuses.push(s) }));
+    const loading = sync.load();
+    await sync.destroy();
+    await loading;
+    expect(statuses).not.toContain("saved");
+    expect(server.log).toHaveLength(0);
+  });
+});

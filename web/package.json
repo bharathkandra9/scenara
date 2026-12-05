@@ -12,6 +12,8 @@
     "dev:server": "node scripts/dev-with-server.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/courier-prime": "^5.3.0",
     "@tauri-apps/api": "^2.13.0",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-collaboration": "^3.35.1",
@@ -20,8 +22,11 @@
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",
     "@tiptap/y-tiptap": "^3.3.1",
+    "lucide-react": "^1.87.0",
+    "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
     "yjs": "^13.6.33"
   },
   "devDependencies": {

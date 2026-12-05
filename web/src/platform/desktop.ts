@@ -13,6 +13,7 @@ export async function createDesktopPlatform(): Promise<Platform> {
   const connection = await invoke<SidecarConnection>("sidecar_connection");
   return {
     kind: "desktop",
+    routing: "hash",
     transport: {
       fetch(path, init = {}) {
         const headers = new Headers(init.headers);
