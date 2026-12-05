@@ -1,0 +1,29 @@
+# Local development services. Not for production: the database listens
+# only on this machine and its password is a fixed development value.
+#
+#   docker compose up -d --wait   # start (pnpm --dir web dev:server does this)
+#   docker compose down           # stop, keeping data
+#   docker compose down -v        # stop and delete the data
+name: scenara
+
+services:
+  postgres:
+    image: postgres:16.10-alpine
+    environment:
+      POSTGRES_USER: scenara
+      POSTGRES_PASSWORD: scenara
+      POSTGRES_DB: scenara_dev
+    ports:
+      - "127.0.0.1:54320:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Also creates scenara_test, for the PostgreSQL store and server tests.
+      - ./dev/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scenara -d scenara_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:

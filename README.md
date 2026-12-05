@@ -35,15 +35,21 @@ to the hosted service, and live presence (who else is in a document).
 
 ## Running the app
 
-Needs Go, Node 24 with pnpm, and Rust.
+Needs Go, Node 24 with pnpm, and Rust. The hosted mode also needs Docker,
+for its development database.
 
 ```sh
 pnpm install
 pnpm dev:desktop                 # the desktop app (builds the sidecar first)
 pnpm --dir web dev:sidecar       # the frontend in a browser, against a local sidecar
-SCENARA_DEV_DATABASE_URL=postgres://localhost/scenara_dev \
-  pnpm --dir web dev:server      # the hosted service locally, with a test sign-in provider
+pnpm --dir web dev:server        # the hosted service locally: sign-in, sharing, live editing
 ```
+
+`dev:server` starts PostgreSQL from `compose.yaml` with Docker, then the
+server, a test sign-in provider (anyone can sign in as any email) and the
+web app at http://localhost:1420. To use your own PostgreSQL instead, set
+`SCENARA_DEV_DATABASE_URL`. `docker compose down` stops the database;
+`docker compose down -v` also deletes its data.
 
 ## Running the hosted service
 
@@ -87,7 +93,9 @@ gofmt -l .                       # must print nothing
 go vet ./...
 go build ./...
 go test -race ./...
-SCENARA_TEST_DATABASE_URL=postgres://localhost/scenara_test go test -race ./internal/storage/postgres ./internal/server
+docker compose up -d --wait      # the development database, which includes scenara_test
+SCENARA_TEST_DATABASE_URL="postgres://scenara:scenara@127.0.0.1:54320/scenara_test?sslmode=disable" \
+  go test -race ./internal/storage/postgres ./internal/server
 govulncheck ./...
 staticcheck ./...
 go test ./internal/screenplay -update   # regenerate spec/conformance after an intended layout change
