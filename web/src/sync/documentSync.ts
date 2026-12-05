@@ -54,6 +54,7 @@ export class DocumentSync {
   private pullAgain = false;
   private status: SyncStatus = "loading";
   private destroyed = false;
+  private destroying = false;
 
   constructor(
     private readonly api: SyncApi,
@@ -66,6 +67,8 @@ export class DocumentSync {
   /** Loads the document from the server, then starts sending local edits. */
   async load(): Promise<void> {
     const state = await this.api.getSyncState(this.documentId, 0);
+    // Closed while loading (the view went away): there is nothing to start.
+    if (this.destroyed) return;
     this.apply(state);
     this.sentSinceCompaction = state.updates.length;
     this.doc.on("update", this.onUpdate);
@@ -141,7 +144,8 @@ export class DocumentSync {
 
   /** Stops syncing. Sends what is queued first, if it can. */
   async destroy(): Promise<void> {
-    if (this.destroyed) return;
+    if (this.destroyed || this.destroying) return;
+    this.destroying = true;
     this.doc.off("update", this.onUpdate);
     try {
       if (this.pending.length > 0) await this.flush();

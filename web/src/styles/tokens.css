@@ -1,0 +1,147 @@
+/*
+ * Design tokens. Components use these variables, never raw values, so
+ * the light and dark themes (and any later brand change) live here alone.
+ */
+:root {
+  /* Type */
+  --font-ui: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-script: "Courier Prime", "Courier New", Courier, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.625rem;
+  --leading: 1.5;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Space: a 4px grid */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-full: 999px;
+
+  /* Layout */
+  --sidebar-width: 15.5rem;
+  --topbar-height: 3.25rem;
+  --content-width: 72rem;
+  --control-height: 2rem;
+  --control-height-lg: 2.5rem;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration: 180ms;
+
+  /* Layers */
+  --z-sticky: 10;
+  --z-overlay: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
+
+/* Light theme (the default) */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f6f6f4;
+  --bg-sidebar: #efefec;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f3f1;
+  --bg-hover: rgb(20 22 28 / 0.05);
+  --bg-active: rgb(20 22 28 / 0.08);
+  --bg-inverse: #1d1f24;
+
+  --fg: #1d1f24;
+  --fg-muted: #5f636c;
+  --fg-subtle: #8a8e96;
+  --fg-on-accent: #ffffff;
+  --fg-inverse: #f5f5f3;
+
+  --border: #e3e3df;
+  --border-strong: #d0d0cb;
+
+  --accent: #4353c9;
+  --accent-hover: #3746b3;
+  --accent-soft: #eceefb;
+  --accent-fg: #3442a8;
+
+  --danger: #c4372b;
+  --danger-hover: #ab2d22;
+  --danger-soft: #fcecea;
+  --success: #1f8a4c;
+  --success-soft: #e6f4ec;
+  --warning: #a86200;
+  --warning-soft: #fdf2e1;
+
+  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px rgb(67 83 201 / 0.55);
+  --shadow-sm: 0 1px 2px rgb(16 18 24 / 0.06);
+  --shadow-md: 0 2px 6px rgb(16 18 24 / 0.06), 0 8px 24px rgb(16 18 24 / 0.06);
+  --shadow-lg: 0 12px 40px rgb(16 18 24 / 0.16), 0 2px 8px rgb(16 18 24 / 0.08);
+  --overlay: rgb(16 18 24 / 0.36);
+
+  /* The screenplay page */
+  --paper: #fffefb;
+  --paper-fg: #1a1a1a;
+  --paper-muted: #8b8b86;
+  --paper-shadow: 0 1px 3px rgb(16 18 24 / 0.08), 0 8px 28px rgb(16 18 24 / 0.07);
+  --desk: #ecebe7;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #16171a;
+  --bg-sidebar: #111214;
+  --bg-surface: #1e2024;
+  --bg-subtle: #24262b;
+  --bg-hover: rgb(255 255 255 / 0.05);
+  --bg-active: rgb(255 255 255 / 0.09);
+  --bg-inverse: #ececea;
+
+  --fg: #ececea;
+  --fg-muted: #a3a6ad;
+  --fg-subtle: #767a82;
+  --fg-on-accent: #ffffff;
+  --fg-inverse: #1d1f24;
+
+  --border: #2c2e33;
+  --border-strong: #3a3d43;
+
+  --accent: #6474e5;
+  --accent-hover: #7584ee;
+  --accent-soft: rgb(100 116 229 / 0.16);
+  --accent-fg: #a5b0ff;
+
+  --danger: #e5584b;
+  --danger-hover: #ee6b5f;
+  --danger-soft: rgb(229 88 75 / 0.14);
+  --success: #45b974;
+  --success-soft: rgb(69 185 116 / 0.14);
+  --warning: #e0a03a;
+  --warning-soft: rgb(224 160 58 / 0.14);
+
+  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px rgb(125 140 245 / 0.7);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 2px 8px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+  --overlay: rgb(0 0 0 / 0.55);
+
+  --paper: #222428;
+  --paper-fg: #e4e4e0;
+  --paper-muted: #7d8087;
+  --paper-shadow: 0 1px 3px rgb(0 0 0 / 0.4), 0 8px 28px rgb(0 0 0 / 0.3);
+  --desk: #18191c;
+}

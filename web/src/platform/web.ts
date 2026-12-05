@@ -14,6 +14,7 @@ export function createWebPlatform(apiBase: string): Platform {
   };
   return {
     kind: "web",
+    routing: "browser",
     transport: {
       async fetch(path, init = {}) {
         const response = await fetch(apiBase + path, { ...init, credentials: "same-origin" });

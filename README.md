@@ -27,7 +27,7 @@ Foundation stage. What exists:
 | `internal/server`, `cmd/scenara-server` | The hosted service: web app, API, sign-in and live updates. |
 | `cmd/scenara-dev-idp` | A sign-in provider for local development only. |
 | `internal/sidecar`, `cmd/scenara-sidecar` | The desktop sidecar: loopback only, per-launch token, Origin and Host checks, exits when the shell does. |
-| `web/` | The React frontend for desktop and web: editor, TypeScript formatting engine, sync client, platform adapters (ADR 0004). |
+| `web/` | The React frontend for desktop and web: app shell, editor workspace, TypeScript formatting engine, sync client, platform adapters (ADR 0004). Design system: [docs/design-system.md](docs/design-system.md). |
 | `desktop/` | The Tauri 2 shell: starts the sidecar and hosts the frontend. |
 
 Not started: signed release builds, deployment, syncing desktop projects

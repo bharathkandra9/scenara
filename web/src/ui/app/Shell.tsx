@@ -1,0 +1,172 @@
+import { Clapperboard, Folder, Keyboard, LayoutGrid, LogOut, Monitor, Moon, PanelLeft, Settings, Sun, Users } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { Avatar } from "../components/Avatar";
+import { IconButton } from "../components/Button";
+import { modKey } from "../components/Kbd";
+import { Menu, MenuItem, MenuLabel, MenuRadio, MenuSeparator } from "../components/Menu";
+import { Skeleton } from "../components/Feedback";
+import { useApp } from "./context";
+import { useHotkey } from "./hotkeys";
+import { useTheme, type ThemePreference } from "./theme";
+
+type SidebarState = "open" | "closed" | "mobile-open";
+
+const sidebarKey = "scenara.sidebar";
+const narrowQuery = "(max-width: 900px)";
+const recentLimit = 8;
+
+const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "Match system", icon: Monitor },
+];
+
+function initialSidebar(): SidebarState {
+  try {
+    return localStorage.getItem(sidebarKey) === "closed" ? "closed" : "open";
+  } catch {
+    return "open";
+  }
+}
+
+/** Remembers whether the sidebar is shown, and lets the top bar toggle it. */
+function useSidebar(): [SidebarState, () => void] {
+  const [state, setState] = useState(initialSidebar);
+  const toggle = useCallback(() =>
+    setState((s) => {
+      const narrow = () => matchMedia(narrowQuery).matches;
+      const next: SidebarState = narrow() ? (s === "mobile-open" ? "closed" : "mobile-open") : s === "open" ? "closed" : "open";
+      if (next !== "mobile-open") {
+        try {
+          localStorage.setItem(sidebarKey, next);
+        } catch {
+          // Not remembered; still toggled.
+        }
+      }
+      return next;
+    }), []);
+  return [state, toggle];
+}
+
+interface SidebarControl {
+  /** Whether the sidebar is shown beside the page (not as an overlay). */
+  docked: boolean;
+  toggle: () => void;
+}
+
+const SidebarContext = createContext<SidebarControl>({ docked: true, toggle: () => {} });
+
+/** The application frame: sidebar navigation beside the current page. */
+export function Shell() {
+  const [sidebar, toggle] = useSidebar();
+  const location = useLocation();
+  useHotkey("mod+.", toggle);
+  const [narrow, setNarrow] = useState(() => matchMedia(narrowQuery).matches);
+  useEffect(() => {
+    const query = matchMedia(narrowQuery);
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const control = useMemo(() => ({ docked: sidebar === "open" && !narrow, toggle }), [sidebar, narrow, toggle]);
+
+  // Close the overlay sidebar on small screens after navigating.
+  useEffect(() => {
+    if (sidebar === "mobile-open") toggle();
+    // Only on navigation.
+  }, [location.pathname]);
+
+  return (
+    <SidebarContext.Provider value={control}>
+      <div className="shell" data-sidebar={sidebar}>
+        <Sidebar onCollapse={toggle} />
+        <div className="main">
+          <Outlet />
+        </div>
+      </div>
+    </SidebarContext.Provider>
+  );
+}
+
+function Sidebar({ onCollapse }: { onCollapse: () => void }) {
+  const { projects, accounts } = useApp();
+  const recent = useMemo(
+    () => projects.status === "ready" ? [...projects.value].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, recentLimit) : [],
+    [projects],
+  );
+  return (
+    <nav className="sidebar" aria-label="Main">
+      <div className="sidebar-header">
+        <Link to="/" className="brand" aria-label="SCENARA home">
+          <span className="brand-mark"><Clapperboard size={15} aria-hidden /></span>
+          SCENARA
+        </Link>
+        <IconButton icon={PanelLeft} label="Hide sidebar" keys={[modKey, "."]} size="sm" onClick={onCollapse} tooltipSide="right" />
+      </div>
+      <div className="sidebar-section">
+        <NavLink to="/" end className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
+          <LayoutGrid size={16} aria-hidden />
+          <span>All projects</span>
+        </NavLink>
+      </div>
+      <div className="sidebar-scroll">
+        <div className="sidebar-section">
+          <div className="sidebar-heading">Recent</div>
+          {projects.status === "loading" && [0, 1, 2].map((i) => <div key={i} style={{ padding: "6px 8px" }}><Skeleton width={`${70 - i * 12}%`} height="0.75rem" /></div>)}
+          {projects.status === "ready" && recent.length === 0 && <p className="sidebar-empty">Projects you open appear here.</p>}
+          {recent.map((p) => (
+            <NavLink key={p.id} to={`/projects/${encodeURIComponent(p.id)}`} className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")} title={p.title}>
+              {accounts && p.role !== "owner" ? <Users size={15} aria-label="Shared with you" /> : <Folder size={15} aria-hidden />}
+              <span>{p.title}</span>
+            </NavLink>
+          ))}
+        </div>
+      </div>
+      <div className="sidebar-footer">
+        <AccountMenu />
+      </div>
+    </nav>
+  );
+}
+
+function AccountMenu() {
+  const { me, accounts, platform, showShortcuts } = useApp();
+  const [theme, setTheme] = useTheme();
+  const user = me.user;
+  const trigger: ReactElement = accounts && user ? (
+    <button className="account-trigger" aria-label="Account and preferences">
+      <Avatar id={user.id} name={user.name || user.email} />
+      <span>
+        <span className="account-name">{user.name || user.email}</span>
+        <span className="account-email">{user.email}</span>
+      </span>
+    </button>
+  ) : (
+    <button className="account-trigger" aria-label="Preferences">
+      <span className="icon-btn icon-btn-sm" aria-hidden><Settings size={16} /></span>
+      <span><span className="account-name">Preferences</span></span>
+    </button>
+  );
+  return (
+    <Menu trigger={trigger} align="start" side="top" label="Account and preferences">
+      <MenuLabel>Theme</MenuLabel>
+      <MenuRadio value={theme} onChange={setTheme} options={themeOptions} />
+      <MenuSeparator />
+      <MenuItem icon={Keyboard} onSelect={showShortcuts} keys={["?"]}>Keyboard shortcuts</MenuItem>
+      {accounts && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={LogOut} onSelect={() => void platform.signOut()}>Sign out</MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+}
+
+/** Shows the sidebar toggle in the top bar when the sidebar is hidden. */
+export function SidebarToggle() {
+  const { docked, toggle } = useContext(SidebarContext);
+  if (docked) return null;
+  return <IconButton icon={PanelLeft} label="Show or hide sidebar" keys={[modKey, "."]} size="sm" onClick={toggle} />;
+}
