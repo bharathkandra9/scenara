@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/scenara-lockup-stacked-dark.svg">
+    <img src="brand/scenara-lockup-stacked.svg" alt="SCENARA" width="200">
+  </picture>
+</p>
+
 # SCENARA
 
 A creative production studio for screenwriters, filmmakers and production
@@ -30,6 +37,7 @@ Foundation stage. What exists:
 | `internal/sidecar/remote`, `api/desktop-sync.yaml` | Signing the desktop in to a server, and syncing chosen projects with the account (ADR 0006). |
 | `web/` | The React frontend for desktop and web: app shell, editor workspace, TypeScript formatting engine, sync client, platform adapters (ADR 0004). Design system: [docs/design-system.md](docs/design-system.md). |
 | `desktop/` | The Tauri 2 shell: starts the sidecar and hosts the frontend. |
+| `brand/` | The logo, its variants and the app icon source, with where each is used. |
 
 Signing in is optional (ADR 0006). On the web, "Start without an account"
 keeps work in the browser, and signing in later moves it into the account.

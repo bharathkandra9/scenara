@@ -1,7 +1,8 @@
-import { Clapperboard, Cloud, CloudOff, Folder, HardDrive, Keyboard, LayoutGrid, LogIn, LogOut, Monitor, Moon, PanelLeft, Settings, Sun, Users } from "lucide-react";
+import { Cloud, CloudOff, Folder, HardDrive, Keyboard, LayoutGrid, LogIn, LogOut, Monitor, Moon, PanelLeft, Settings, Sun, Users } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Avatar } from "../components/Avatar";
+import { Logo } from "../components/Logo";
 import { Button, IconButton } from "../components/Button";
 import { modKey } from "../components/Kbd";
 import { Menu, MenuItem, MenuLabel, MenuRadio, MenuSeparator } from "../components/Menu";
@@ -102,8 +103,7 @@ function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     <nav className="sidebar" aria-label="Main">
       <div className="sidebar-header">
         <Link to="/" className="brand" aria-label="SCENARA home">
-          <span className="brand-mark"><Clapperboard size={15} aria-hidden /></span>
-          SCENARA
+          <Logo height={22} label="SCENARA" />
         </Link>
         <IconButton icon={PanelLeft} label="Hide sidebar" keys={[modKey, "."]} size="sm" onClick={onCollapse} tooltipSide="right" />
       </div>

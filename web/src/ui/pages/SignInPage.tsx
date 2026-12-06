@@ -1,9 +1,10 @@
-import { Clapperboard, LogIn, PenLine, ShieldCheck } from "lucide-react";
+import { LogIn, PenLine, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Platform } from "../../platform";
 import { Button } from "../components/Button";
 import { Callout } from "../components/Feedback";
 import { GoogleMark } from "../components/GoogleMark";
+import { Logo } from "../components/Logo";
 import { domainList, providerName, returnTo, signInNotice, type SignInInfo } from "./signIn";
 
 /**
@@ -32,10 +33,7 @@ export function SignInPage({ platform, info, onStartWithoutAccount }: SignInPage
     <main className="auth-page">
       <section className="auth-panel">
         <div className="auth-card">
-          <span className="brand">
-            <span className="brand-mark"><Clapperboard size={15} aria-hidden /></span>
-            SCENARA
-          </span>
+          <span className="brand"><Logo height={30} /></span>
 
           <header>
             <h1>Write your screenplay</h1>
