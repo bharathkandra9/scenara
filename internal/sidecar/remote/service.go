@@ -140,12 +140,15 @@ func (s *Service) Handler() http.Handler {
 
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
 	resp := accountResponse{DefaultServer: s.cfg.DefaultServer}
-	if a := s.store.account(); a != nil {
-		resp.Account = &accountView{Server: a.Server, User: a.User, ExpiresAt: a.ExpiresAt, SignedIn: a.Token != "" && a.ExpiresAt.After(time.Now())}
-	}
+	// Read under s.mu, as finish writes both: the account and the sign-in
+	// status always match.
 	s.mu.Lock()
+	a := s.store.account()
 	resp.SignIn = s.signIn
 	s.mu.Unlock()
+	if a != nil {
+		resp.Account = &accountView{Server: a.Server, User: a.User, ExpiresAt: a.ExpiresAt, SignedIn: a.Token != "" && a.ExpiresAt.After(time.Now())}
+	}
 	s.writeJSON(w, r, http.StatusOK, resp)
 }
 

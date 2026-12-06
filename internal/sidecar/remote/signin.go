@@ -127,8 +127,8 @@ func (s *Service) startSignIn(ctx context.Context, server string) (string, error
 				http.Error(w, "This sign-in link is not the one SCENARA is waiting for.", http.StatusBadRequest)
 				return
 			}
-			outcome := s.finishSignIn(signInCtx, server, q.Get("code"), q.Get("error"), verifier)
-			s.finish(seq, cancel, outcome)
+			outcome, account := s.finishSignIn(signInCtx, server, q.Get("code"), q.Get("error"), verifier)
+			outcome = s.finish(seq, cancel, outcome, account)
 			writeResultPage(w, outcome)
 			select {
 			case <-done:
@@ -142,7 +142,7 @@ func (s *Service) startSignIn(ctx context.Context, server string) (string, error
 		select {
 		case <-done:
 		case <-signInCtx.Done():
-			s.finish(seq, cancel, signInStatus{Status: signInFailed, Error: "expired"})
+			s.finish(seq, cancel, signInStatus{Status: signInFailed, Error: "expired"}, nil)
 		}
 		// Let the result page finish sending before closing.
 		shutdownCtx, stop := context.WithTimeout(context.Background(), 2*time.Second)
@@ -156,39 +156,53 @@ func (s *Service) startSignIn(ctx context.Context, server string) (string, error
 	return authorize, nil
 }
 
-// finish records the outcome of sign-in seq, unless a newer sign-in
-// replaced it or it was cancelled.
-func (s *Service) finish(seq int, cancel context.CancelFunc, outcome signInStatus) {
+// finish records the outcome of sign-in seq, and saves its account if it
+// succeeded, unless a newer sign-in replaced it or it was cancelled. Both
+// change under s.mu, so nobody sees the account saved while the sign-in
+// still reads as waiting, and a sign-in that no longer counts saves
+// nothing. It returns the outcome as recorded.
+func (s *Service) finish(seq int, cancel context.CancelFunc, outcome signInStatus, account *Account) signInStatus {
+	defer cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.signInSeq == seq && s.signIn.Status == signInWaiting {
-		s.signIn = outcome
-		s.cancelSignIn = nil
+	if s.signInSeq != seq || s.signIn.Status != signInWaiting {
+		return signInStatus{Status: signInFailed, Error: "cancelled"}
 	}
-	cancel()
+	if account != nil {
+		if err := s.store.setAccount(account); err != nil {
+			s.logger.Error("save the account", "error", err)
+			outcome = signInStatus{Status: signInFailed, Error: "unavailable"}
+		} else {
+			s.logger.Info("signed in to a server", "server", account.Server)
+		}
+	}
+	s.signIn = outcome
+	s.cancelSignIn = nil
+	return outcome
 }
 
-// finishSignIn exchanges the code for a session and saves the account.
-func (s *Service) finishSignIn(ctx context.Context, server, code, failure, verifier string) signInStatus {
+// finishSignIn exchanges the code for a session. On success it returns the
+// account to save; finish saves it.
+func (s *Service) finishSignIn(ctx context.Context, server, code, failure, verifier string) (signInStatus, *Account) {
 	if failure != "" || code == "" {
 		if failure == "" || len(failure) > 32 {
 			failure = "unavailable"
 		}
-		return signInStatus{Status: signInFailed, Error: failure}
+		return signInStatus{Status: signInFailed, Error: failure}, nil
 	}
 	body, err := json.Marshal(map[string]string{"code": code, "codeVerifier": verifier})
 	if err != nil {
-		return signInStatus{Status: signInFailed, Error: "unavailable"}
+		return signInStatus{Status: signInFailed, Error: "unavailable"}, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/auth/token", bytes.NewReader(body))
 	if err != nil {
-		return signInStatus{Status: signInFailed, Error: "unavailable"}
+		return signInStatus{Status: signInFailed, Error: "unavailable"}, nil
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
 		s.logger.Warn("finish signing in", "error", err)
-		return signInStatus{Status: signInFailed, Error: "unreachable"}
+		return signInStatus{Status: signInFailed, Error: "unreachable"}, nil
 	}
 	defer func() { _ = resp.Body.Close() }() // read below; nothing to do on error
 	var token struct {
@@ -198,14 +212,9 @@ func (s *Service) finishSignIn(ctx context.Context, server, code, failure, verif
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 64<<10)).Decode(&token) != nil || token.Token == "" {
 		s.logger.Warn("finish signing in", "status", resp.StatusCode)
-		return signInStatus{Status: signInFailed, Error: "unavailable"}
+		return signInStatus{Status: signInFailed, Error: "unavailable"}, nil
 	}
-	if err := s.store.setAccount(&Account{Server: server, Token: token.Token, ExpiresAt: token.ExpiresAt, User: token.User}); err != nil {
-		s.logger.Error("save the account", "error", err)
-		return signInStatus{Status: signInFailed, Error: "unavailable"}
-	}
-	s.logger.Info("signed in to a server", "server", server)
-	return signInStatus{Status: signInIdle}
+	return signInStatus{Status: signInIdle}, &Account{Server: server, Token: token.Token, ExpiresAt: token.ExpiresAt, User: token.User}
 }
 
 // cancelSignInNow stops a sign-in under way.
