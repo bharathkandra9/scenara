@@ -500,16 +500,26 @@ export interface components {
             user: components["schemas"]["User"] | null;
             /**
              * @description Whether this server has accounts. If true and `user` is null,
-             *     send the user to `/auth/login?returnTo=<path>` to sign in.
+             *     send the user to `/auth/login?returnTo=<path>` to sign in. A
+             *     sign-in that does not complete returns to `/signin?error=<code>`
+             *     (and `returnTo`), where `code` is one of `cancelled`, `expired`,
+             *     `domain`, `unverified`, `no_email`, `email_taken`, `provider` or
+             *     `unavailable`.
              */
             accounts: boolean;
             /** @description Whether `GET /documents/{documentId}/live` is offered. */
             live: boolean;
+            signIn?: components["schemas"]["SignIn"];
+        };
+        /** @description How people sign in. Absent on the desktop. */
+        SignIn: {
+            /** @description The identity provider's name, such as `Google`. May be empty. */
+            provider: string;
             /**
-             * @description Where people sign in, such as `Google`, for the sign-in button.
-             *     Absent when the server does not name its provider.
+             * @description Organisation domains whose accounts may sign in; empty allows any
+             *     account. With Google these are Workspace domains.
              */
-            signInProvider?: string;
+            domains: string[];
         };
         LiveMessage: {
             /**

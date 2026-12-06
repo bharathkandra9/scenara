@@ -2,7 +2,7 @@ import { Download, Ellipsis, FileText, Keyboard, ListTree, Pencil, Share2 } from
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import type { DocumentMeta, Project } from "../../api/client";
+import type { DocumentMeta, Project, Role } from "../../api/client";
 import { currentFormatVersion, elementTypes, loadRules, paginate, type Element, type ElementType } from "../../engine";
 import { readTitlePage } from "../../editor/model";
 import { elementLabels } from "../../editor/labels";
@@ -39,6 +39,10 @@ interface Session {
   project: Project;
   sync: DocumentSync;
   readOnly: boolean;
+  /** The user's role in the project: in the account, for a synced desktop document. */
+  role: Role;
+  /** On the desktop, a synced document also syncs with the account, sharing the same Yjs document. */
+  remote?: { id: string; sync: DocumentSync };
 }
 
 /**
@@ -47,41 +51,75 @@ interface Session {
  * is stopped (sending anything queued) when the page closes or the
  * document changes, including React's development-mode remounts.
  */
-function useDocumentSession(projectId: string, documentId: string): [AsyncState<Session>, SyncStatus, string | undefined, () => void] {
-  const { api } = useApp();
+interface SessionState {
+  session: AsyncState<Session>;
+  status: SyncStatus;
+  syncError: string | undefined;
+  /** How syncing with the account is going, for a synced desktop document. */
+  remoteStatus: SyncStatus | undefined;
+  retry: () => void;
+}
+
+function useDocumentSession(projectId: string, documentId: string): SessionState {
+  const { api, desktop } = useApp();
   const [session, setSession] = useState<AsyncState<Session>>({ status: "loading" });
   const [status, setStatus] = useState<SyncStatus>("loading");
+  const [remoteStatus, setRemoteStatus] = useState<SyncStatus>();
   const [syncError, setSyncError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const remoteId = desktop?.signedIn ? desktop.links.documents[documentId] : undefined;
+  const remoteProjectId = desktop?.signedIn ? desktop.links.projects[projectId] : undefined;
+  const remoteApi = desktop?.client.remote;
 
   useEffect(() => {
     let active = true;
     setSession({ status: "loading" });
     setStatus("loading");
+    setRemoteStatus(undefined);
     setSyncError(undefined);
     const sync = new DocumentSync(api, documentId, {
       ...defaultSyncOptions,
       onStatus: (s) => active && setStatus(s),
       onError: (e) => active && setSyncError(errorMessage(e)),
     });
+    // The account's copy merges into the same Yjs document; the local copy
+    // stays usable when the server cannot be reached.
+    let remote = remoteId && remoteProjectId && remoteApi
+      ? { id: remoteId, sync: new DocumentSync(remoteApi, remoteId, { ...defaultSyncOptions, onStatus: (s) => active && setRemoteStatus(s) }, sync.doc) }
+      : undefined;
     (async () => {
       const [meta, project] = await Promise.all([api.getDocument(documentId), api.getProject(projectId)]);
       await sync.load();
-      if (active) setSession({ status: "ready", value: { meta, project, sync, readOnly: project.role === "viewer" } });
+      let role = project.role;
+      if (remote && remoteApi && remoteProjectId) {
+        try {
+          const [remoteProject] = await Promise.all([remoteApi.getProject(remoteProjectId), remote.sync.load()]);
+          role = remoteProject.role ?? role;
+        } catch {
+          // Offline, or signed out meanwhile: work on this computer's copy;
+          // it syncs the next time the document is opened.
+          void remote.sync.destroy();
+          remote = undefined;
+          if (active) setRemoteStatus("retrying");
+        }
+      }
+      if (active) setSession({ status: "ready", value: { meta, project, sync, readOnly: role === "viewer", role: role ?? "owner", ...(remote ? { remote } : {}) } });
     })().catch((error: unknown) => active && setSession({ status: "failed", error }));
     return () => {
       active = false;
+      void remote?.sync.destroy();
       void sync.destroy();
     };
-  }, [api, projectId, documentId, attempt]);
+    // desktop changes identity when links reload; the ids and remoteApi are what matter.
+  }, [api, projectId, documentId, attempt, remoteId, remoteProjectId, remoteApi]);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
-  return [session, status, syncError, retry];
+  return { session, status, syncError, remoteStatus, retry };
 }
 
 export function DocumentPage() {
   const { projectId = "", documentId = "" } = useParams();
-  const [session, status, syncError, reload] = useDocumentSession(projectId, documentId);
+  const { session, status, syncError, remoteStatus, retry: reload } = useDocumentSession(projectId, documentId);
 
   if (session.status === "failed" && isNotFound(session.error)) {
     return <NotFoundPage title="Screenplay not found" message="It may have been deleted, or you no longer have access to it." />;
@@ -102,7 +140,7 @@ export function DocumentPage() {
       </>
     );
   }
-  return <Workspace key={session.value.meta.id} session={session.value} status={status} syncError={syncError} />;
+  return <Workspace key={session.value.meta.id} session={session.value} status={status} syncError={syncError} remoteStatus={remoteStatus} />;
 }
 
 function initialScenesOpen(): boolean {
@@ -117,10 +155,11 @@ interface WorkspaceProps {
   session: Session;
   status: SyncStatus;
   syncError: string | undefined;
+  remoteStatus: SyncStatus | undefined;
 }
 
-function Workspace({ session, status, syncError }: WorkspaceProps) {
-  const { api, platform, me, accounts, refreshProjects, showShortcuts } = useApp();
+function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps) {
+  const { api, platform, me, accounts, desktop, refreshProjects, showShortcuts } = useApp();
   const navigate = useNavigate();
   const toast = useToast();
   const { sync, readOnly, project } = session;
@@ -139,13 +178,18 @@ function Workspace({ session, status, syncError }: WorkspaceProps) {
   const [sharing, setSharing] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const live = me.live;
-  const liveUrl = live ? platform.liveUrl(`/api/v1/documents/${encodeURIComponent(meta.id)}/live`) : null;
+  // Hear about other people's changes while the workspace is open: from the
+  // server on the web, and through the sidecar for a synced desktop document.
+  const remote = session.remote;
+  const livePath = (id: string) => `/api/v1/documents/${encodeURIComponent(id)}/live`;
+  const liveUrl = remote && desktop
+    ? desktop.liveUrl(livePath(remote.id))
+    : me.live ? platform.liveUrl(livePath(meta.id)) : null;
+  const liveSync = remote?.sync ?? sync;
 
-  // Hear about other people's changes while the workspace is open.
   useEffect(() => {
     const feed = liveUrl
-      ? new LiveFeed(liveUrl, (latestSeq) => void sync.catchUp(latestSeq), {
+      ? new LiveFeed(liveUrl, (latestSeq) => void liveSync.catchUp(latestSeq), {
           ...defaultLiveFeedOptions,
           onConnected: setConnected,
           onAccessEnded: () => setAccessEnded(true),
@@ -156,7 +200,7 @@ function Workspace({ session, status, syncError }: WorkspaceProps) {
       feed?.stop();
       clearTimeout(projectionTimer.current);
     };
-  }, [sync, liveUrl]);
+  }, [liveSync, liveUrl]);
 
   const toggleScenes = useCallback(() => {
     setScenesOpen((open) => {
@@ -215,7 +259,7 @@ function Workspace({ session, status, syncError }: WorkspaceProps) {
       <Topbar crumbs={[{ label: "All projects", to: "/" }, { label: project.title, to: projectPath }, { label: meta.title }]}>
         <SaveState status={status} readOnly={readOnly} />
         {liveUrl && <LiveState connected={connected} />}
-        {accounts && <Button icon={Share2} onClick={() => setSharing(true)}>Share</Button>}
+        {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}>Share</Button>}
         <Button icon={Download} busy={exporting} onClick={() => void exportFountain()}>Export</Button>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
@@ -236,6 +280,11 @@ function Workspace({ session, status, syncError }: WorkspaceProps) {
       {syncError && status === "retrying" && !accessEnded && (
         <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
           <Callout tone="warning">Can’t reach the server. Your changes are kept and will be saved automatically when the connection returns.</Callout>
+        </div>
+      )}
+      {desktop?.links.documents[meta.id] && remoteStatus === "retrying" && !accessEnded && (
+        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
+          <Callout tone="warning">Can’t reach your account. Your changes are saved on this computer and will sync when the connection returns.</Callout>
         </div>
       )}
 
@@ -283,12 +332,18 @@ function Workspace({ session, status, syncError }: WorkspaceProps) {
       <NameDialog open={renaming} onOpenChange={setRenaming} title="Rename screenplay" label="Screenplay title" initial={meta.title} submitLabel="Save"
         onSubmit={async (title) => {
           setMeta(await api.renameDocument(meta.id, title));
+          if (remote) await desktop?.client.remote.renameDocument(remote.id, title).catch(() => {});
           refreshProjects();
           toast.success("Screenplay renamed");
         }} />
       {accounts && (
         <ShareDialog open={sharing} onOpenChange={setSharing} projectId={project.id} projectTitle={project.title} role={project.role ?? "owner"}
           onLeft={() => navigate("/")} />
+      )}
+      {!accounts && remote && desktop?.account?.account && desktop.links.projects[project.id] && (
+        <ShareDialog open={sharing} onOpenChange={setSharing} projectId={desktop.links.projects[project.id]!} projectTitle={project.title}
+          role={session.role} remote={{ api: desktop.client.remote, userId: desktop.account.account.user.id }}
+          onLeft={() => navigate(`/projects/${encodeURIComponent(project.id)}`)} />
       )}
     </>
   );

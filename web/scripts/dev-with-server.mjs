@@ -6,11 +6,11 @@
 // The database is the PostgreSQL in ../compose.yaml, started here with
 // Docker. To use another one, set SCENARA_DEV_DATABASE_URL.
 //
-// Sign-in is the local test provider unless Google credentials are given,
-// in the environment or in ../.env.local (git-ignored):
+// Sign-in is with Google, using an OAuth client from the environment or
+// ../.env.local (git-ignored); see the README:
 //   SCENARA_DEV_GOOGLE_CLIENT_ID, SCENARA_DEV_GOOGLE_CLIENT_SECRET, and
-//   optionally SCENARA_DEV_ALLOWED_EMAIL_DOMAINS (such as example.com).
-// Register http://localhost:1420/auth/callback as the client's redirect URI.
+//   optionally SCENARA_DEV_ALLOWED_EMAIL_DOMAINS (Workspace domains).
+// --local-sign-in uses the local test provider instead, to work offline.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +35,34 @@ const env = { ...localEnv(), ...process.env };
 // Matches compose.yaml; a development-only password on a local-only port.
 const composeDatabaseUrl = "postgres://scenara:scenara@127.0.0.1:54320/scenara_dev?sslmode=disable";
 
+const site = "http://localhost:1420";
+const serverAddr = "127.0.0.1:8787";
+const idpAddr = "127.0.0.1:9400";
+// Only the local development provider accepts this; it is not a real secret.
+const devClientSecret = "local-development-only";
+
+const localSignIn = process.argv.includes("--local-sign-in");
+const google = localSignIn
+  ? undefined
+  : { id: env.SCENARA_DEV_GOOGLE_CLIENT_ID, secret: env.SCENARA_DEV_GOOGLE_CLIENT_SECRET };
+if (google && (!google.id || !google.secret)) {
+  console.error(`
+Sign-in uses Google, and no OAuth client is configured.
+
+  1. In the Google Cloud console (APIs & Services > Credentials), create an
+     OAuth client ID of type "Web application".
+  2. Add ${site}/auth/callback as an authorised redirect URI.
+  3. Put its credentials in ${join(repoRoot, ".env.local")}:
+
+       SCENARA_DEV_GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+       SCENARA_DEV_GOOGLE_CLIENT_SECRET=...
+       SCENARA_DEV_ALLOWED_EMAIL_DOMAINS=your-company.com   # optional
+
+To work offline with the local test provider: pnpm dev:server --local-sign-in
+`);
+  process.exit(1);
+}
+
 let databaseUrl = env.SCENARA_DEV_DATABASE_URL;
 if (!databaseUrl) {
   console.log("Starting the development database (docker compose)…");
@@ -44,19 +72,6 @@ if (!databaseUrl) {
     process.exit(1);
   }
   databaseUrl = composeDatabaseUrl;
-}
-const site = "http://localhost:1420";
-const serverAddr = "127.0.0.1:8787";
-const idpAddr = "127.0.0.1:9400";
-// Only the local development provider accepts this; it is not a real secret.
-const devClientSecret = "local-development-only";
-
-const google = env.SCENARA_DEV_GOOGLE_CLIENT_ID && env.SCENARA_DEV_GOOGLE_CLIENT_SECRET
-  ? { id: env.SCENARA_DEV_GOOGLE_CLIENT_ID, secret: env.SCENARA_DEV_GOOGLE_CLIENT_SECRET }
-  : undefined;
-if (!google && (env.SCENARA_DEV_GOOGLE_CLIENT_ID || env.SCENARA_DEV_GOOGLE_CLIENT_SECRET)) {
-  console.error("Set both SCENARA_DEV_GOOGLE_CLIENT_ID and SCENARA_DEV_GOOGLE_CLIENT_SECRET to sign in with Google.");
-  process.exit(1);
 }
 
 const children = [];
@@ -94,10 +109,11 @@ for (const cmd of google ? ["scenara-server"] : ["scenara-dev-idp", "scenara-ser
 
 const signIn = google
   ? { issuer: "https://accounts.google.com", clientId: google.id, secret: google.secret, name: "Google" }
-  : { issuer: `http://${idpAddr}`, clientId: "scenara-dev", secret: devClientSecret, name: "" };
+  : { issuer: `http://${idpAddr}`, clientId: "scenara-dev", secret: devClientSecret, name: "Local test provider" };
 if (google) {
   console.log("Signing in with Google.");
 } else {
+  console.log("Signing in with the local test provider (--local-sign-in).");
   start([join(binDir, "scenara-dev-idp"), "-addr", idpAddr, "-client-secret", devClientSecret, "-redirect-uri", `${site}/auth/callback`]);
   await waitFor(`http://${idpAddr}/.well-known/openid-configuration`);
 }

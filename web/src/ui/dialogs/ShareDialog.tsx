@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, type Member, type Role } from "../../api/client";
+import type { WorkspaceApi } from "../../api/workspace";
 import { useApp } from "../app/context";
 import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
@@ -27,13 +28,20 @@ export interface ShareDialogProps {
   role: Role;
   /** Called after the user removes themselves. */
   onLeft: () => void;
+  /**
+   * Where the project's members are kept, and who the user is there. The
+   * app's own by default; on the desktop, the server a synced project is in.
+   */
+  remote?: { api: Pick<WorkspaceApi, "listMembers" | "setMember" | "removeMember">; userId: string };
 }
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Who has access to a project. Owners invite people and change roles; anyone can leave. */
-export function ShareDialog({ open, onOpenChange, projectId, projectTitle, role, onLeft }: ShareDialogProps) {
-  const { api, me, refreshProjects } = useApp();
+export function ShareDialog({ open, onOpenChange, projectId, projectTitle, role, onLeft, remote }: ShareDialogProps) {
+  const app = useApp();
+  const { refreshProjects } = app;
+  const api = remote?.api ?? app.api;
   const toast = useToast();
   const [members, reload] = useAsync(() => (open ? api.listMembers(projectId) : Promise.resolve([] as Member[])), [api, projectId, open]);
   const [email, setEmail] = useState("");
@@ -42,7 +50,7 @@ export function ShareDialog({ open, onOpenChange, projectId, projectTitle, role,
   const [busy, setBusy] = useState<string>();
   const [removing, setRemoving] = useState<Member>();
   const isOwner = role === "owner";
-  const userId = me.user?.id;
+  const userId = remote?.userId ?? app.me.user?.id;
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();

@@ -85,9 +85,13 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 
 // CreateLogin implements auth.Store.
 func (s *Store) CreateLogin(ctx context.Context, l auth.Login) error {
-	if err := s.q.CreateLogin(ctx, pgsqlc.CreateLoginParams{
+	params := pgsqlc.CreateLoginParams{
 		StateHash: l.StateHash, Verifier: l.Verifier, Nonce: l.Nonce, ReturnTo: l.ReturnTo, ExpiresAt: l.ExpiresAt,
-	}); err != nil {
+	}
+	if d := l.Desktop; d != nil {
+		params.DesktopRedirect, params.DesktopState, params.DesktopChallenge = d.RedirectURI, d.State, d.Challenge
+	}
+	if err := s.q.CreateLogin(ctx, params); err != nil {
 		return fmt.Errorf("create login: %w", err)
 	}
 	return nil
@@ -99,9 +103,32 @@ func (s *Store) TakeLogin(ctx context.Context, stateHash []byte, now time.Time) 
 	if err != nil {
 		return auth.Login{}, authNotFound(err, "take login")
 	}
-	return auth.Login{
+	login := auth.Login{
 		StateHash: row.StateHash, Verifier: row.Verifier, Nonce: row.Nonce, ReturnTo: row.ReturnTo, ExpiresAt: row.ExpiresAt.UTC(),
-	}, nil
+	}
+	if row.DesktopRedirect != "" {
+		login.Desktop = &auth.DesktopLogin{RedirectURI: row.DesktopRedirect, State: row.DesktopState, Challenge: row.DesktopChallenge}
+	}
+	return login, nil
+}
+
+// CreateDesktopGrant implements auth.Store.
+func (s *Store) CreateDesktopGrant(ctx context.Context, g auth.DesktopGrant) error {
+	if err := s.q.CreateDesktopGrant(ctx, pgsqlc.CreateDesktopGrantParams{
+		CodeHash: g.CodeHash, UserID: g.UserID, Challenge: g.Challenge, ExpiresAt: g.ExpiresAt,
+	}); err != nil {
+		return fmt.Errorf("create desktop grant: %w", err)
+	}
+	return nil
+}
+
+// TakeDesktopGrant implements auth.Store.
+func (s *Store) TakeDesktopGrant(ctx context.Context, codeHash []byte, now time.Time) (auth.DesktopGrant, error) {
+	row, err := s.q.TakeDesktopGrant(ctx, pgsqlc.TakeDesktopGrantParams{CodeHash: codeHash, ExpiresAt: now})
+	if err != nil {
+		return auth.DesktopGrant{}, authNotFound(err, "take desktop grant")
+	}
+	return auth.DesktopGrant{CodeHash: row.CodeHash, UserID: row.UserID, Challenge: row.Challenge, ExpiresAt: row.ExpiresAt.UTC()}, nil
 }
 
 // DeleteExpired implements auth.Store.
@@ -111,6 +138,9 @@ func (s *Store) DeleteExpired(ctx context.Context, now time.Time) error {
 	}
 	if _, err := s.q.DeleteExpiredLogins(ctx, now); err != nil {
 		return fmt.Errorf("delete expired logins: %w", err)
+	}
+	if _, err := s.q.DeleteExpiredDesktopGrants(ctx, now); err != nil {
+		return fmt.Errorf("delete expired desktop grants: %w", err)
 	}
 	return nil
 }

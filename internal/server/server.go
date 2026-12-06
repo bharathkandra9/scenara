@@ -47,8 +47,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 
 	signIn, err := auth.New(ctx, auth.Config{
 		PublicURL: cfg.PublicURL, Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
-		Scopes: cfg.OIDCScopes, SessionTTL: cfg.SessionTTL, LoginTTL: cfg.LoginTTL,
-		RequireVerifiedEmail: cfg.RequireVerifiedEmail, AllowedEmailDomains: cfg.AllowedEmailDomains, HTTPClient: &http.Client{Timeout: cfg.OIDCTimeout}, Now: time.Now,
+		Scopes: cfg.OIDCScopes, SessionTTL: cfg.SessionTTL, DesktopSessionTTL: cfg.DesktopSessionTTL, LoginTTL: cfg.LoginTTL,
+		RequireVerifiedEmail: cfg.RequireVerifiedEmail, AllowedEmailDomains: cfg.AllowedEmailDomains, Google: cfg.Google(), HTTPClient: &http.Client{Timeout: cfg.OIDCTimeout}, Now: time.Now,
 	}, store, logger)
 	if err != nil {
 		return err
@@ -96,8 +96,8 @@ func buildHandler(cfg Config, logger *slog.Logger, store *postgres.Store, signIn
 			u, ok := auth.UserFrom(ctx)
 			return httpapi.Identity{ID: u.ID, Email: u.Email, Name: u.Name}, ok
 		},
-		SignInProvider: cfg.OIDCProviderName,
-		Live:           &httpapi.LiveOptions{Hub: hub, PingInterval: cfg.LivePingInterval, MaxDuration: cfg.LiveMaxDuration},
+		SignIn: &httpapi.SignIn{Provider: cfg.OIDCProviderName, Domains: cfg.AllowedEmailDomains},
+		Live:   &httpapi.LiveOptions{Hub: hub, PingInterval: cfg.LivePingInterval, MaxDuration: cfg.LiveMaxDuration},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API: %w", err)

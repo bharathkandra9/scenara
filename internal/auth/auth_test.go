@@ -23,14 +23,36 @@ import (
 // a real database in its own package.
 type memStore struct {
 	mu       sync.Mutex
-	users    map[string]User     // by subject
-	sessions map[string]Session  // by token hash
-	logins   map[string]Login    // by state hash
+	users    map[string]User    // by subject
+	sessions map[string]Session // by token hash
+	logins   map[string]Login   // by state hash
+	grants   map[string]DesktopGrant
 	subjects map[string]Identity // by subject, for checks
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[string]User{}, sessions: map[string]Session{}, logins: map[string]Login{}, subjects: map[string]Identity{}}
+	return &memStore{
+		users: map[string]User{}, sessions: map[string]Session{}, logins: map[string]Login{},
+		grants: map[string]DesktopGrant{}, subjects: map[string]Identity{},
+	}
+}
+
+func (m *memStore) CreateDesktopGrant(_ context.Context, g DesktopGrant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.grants[string(g.CodeHash)] = g
+	return nil
+}
+
+func (m *memStore) TakeDesktopGrant(_ context.Context, codeHash []byte, now time.Time) (DesktopGrant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.grants[string(codeHash)]
+	delete(m.grants, string(codeHash))
+	if !ok || !g.ExpiresAt.After(now) {
+		return DesktopGrant{}, ErrNotFound
+	}
+	return g, nil
 }
 
 func (m *memStore) UpsertUser(_ context.Context, id Identity, _ time.Time) (User, error) {
@@ -147,7 +169,7 @@ func newSite(t *testing.T, edit func(*Config)) *site {
 	cfg := Config{
 		PublicURL: public, Issuer: issuer, ClientID: "scenara", ClientSecret: "secret",
 		Scopes: []string{"openid", "email", "profile"}, SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
-		RequireVerifiedEmail: true, HTTPClient: &http.Client{Timeout: 5 * time.Second},
+		DesktopSessionTTL: 24 * time.Hour, RequireVerifiedEmail: true, HTTPClient: &http.Client{Timeout: 5 * time.Second},
 		Now: func() time.Time { return s.now },
 	}
 	if edit != nil {
@@ -224,6 +246,18 @@ func (s *site) signIn(t *testing.T, c *http.Client, returnTo string) *http.Respo
 	return get(t, c, s.startSignIn(t, c, returnTo))
 }
 
+// failedWith checks that a sign-in went back to the sign-in page with the
+// given reason, and returns that page's returnTo.
+func failedWith(t *testing.T, resp *http.Response, code string) string {
+	t.Helper()
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || err != nil || loc.Path != SignInPath || loc.Query().Get("error") != code {
+		t.Errorf("got %d to %q, want the sign-in page with error=%s", resp.StatusCode, resp.Header.Get("Location"), code)
+		return ""
+	}
+	return loc.Query().Get("returnTo")
+}
+
 func (s *site) whoami(t *testing.T, c *http.Client) (int, map[string]string) {
 	t.Helper()
 	resp, err := c.Get(s.url + "/api/v1/projects")
@@ -287,9 +321,7 @@ func TestSignIn(t *testing.T) {
 func TestCallbackOnlyCompletesInTheStartingBrowser(t *testing.T) {
 	s := newSite(t, nil)
 	callback := s.startSignIn(t, browser(t), "/")
-	if resp := get(t, browser(t), callback); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("callback in another browser: %d", resp.StatusCode)
-	}
+	failedWith(t, get(t, browser(t), callback), ErrorExpired)
 }
 
 func TestCallbackCannotBeReplayed(t *testing.T) {
@@ -303,20 +335,18 @@ func TestCallbackCannotBeReplayed(t *testing.T) {
 	}
 	replay := browser(t)
 	replay.Jar.SetCookies(site, loginCookies)
-	if resp := get(t, replay, callback); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("replayed callback: %d", resp.StatusCode)
-	}
+	failedWith(t, get(t, replay, callback), ErrorExpired)
 }
 
 func TestSignInsThatAreRefused(t *testing.T) {
 	tests := []struct {
 		name   string
 		claims oidctest.Claims
-		want   int
+		want   string
 	}{
-		{"unverified email", oidctest.Claims{Subject: "b", Email: "b@example.com", Name: "B"}, http.StatusForbidden},
-		{"no email", oidctest.Claims{Subject: "c", EmailVerified: true, Name: "C"}, http.StatusForbidden},
-		{"email of another account", oidctest.Claims{Subject: "d", Email: "ANA@example.com", EmailVerified: true}, http.StatusConflict},
+		{"unverified email", oidctest.Claims{Subject: "b", Email: "b@example.com", Name: "B"}, ErrorUnverified},
+		{"no email", oidctest.Claims{Subject: "c", EmailVerified: true, Name: "C"}, ErrorNoEmail},
+		{"email of another account", oidctest.Claims{Subject: "d", Email: "ANA@example.com", EmailVerified: true}, ErrorEmailTaken},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,8 +354,8 @@ func TestSignInsThatAreRefused(t *testing.T) {
 			s.signIn(t, browser(t), "/") // ana@example.com exists
 			s.claims = tt.claims
 			c := browser(t)
-			if resp := s.signIn(t, c, "/"); resp.StatusCode != tt.want {
-				t.Errorf("status %d, want %d", resp.StatusCode, tt.want)
+			if returnTo := failedWith(t, s.signIn(t, c, "/projects/7"), tt.want); returnTo != "/projects/7" {
+				t.Errorf("returnTo = %q, want it kept for trying again", returnTo)
 			}
 			if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
 				t.Errorf("signed in anyway: %d", status)
@@ -343,9 +373,7 @@ func TestProviderRefusal(t *testing.T) {
 	q.Del("code")
 	q.Set("error", "access_denied")
 	u.RawQuery = q.Encode()
-	if resp := get(t, c, u.String()); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status %d", resp.StatusCode)
-	}
+	failedWith(t, get(t, c, u.String()), ErrorCancelled)
 }
 
 func TestAllowedEmailDomains(t *testing.T) {
@@ -355,16 +383,48 @@ func TestAllowedEmailDomains(t *testing.T) {
 	}
 	s.claims = oidctest.Claims{Subject: "e", Email: "Eve@Gmail.com", EmailVerified: true, Name: "Eve"}
 	c := browser(t)
-	resp := s.signIn(t, c, "/")
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("other domain: status %d", resp.StatusCode)
-	}
+	failedWith(t, s.signIn(t, c, "/"), ErrorDomain)
 	if status, _ := s.whoami(t, c); status != http.StatusUnauthorized {
 		t.Errorf("other domain signed in anyway: %d", status)
 	}
 	s.claims = oidctest.Claims{Subject: "f", Email: "Fay@STUDIO.example", EmailVerified: true, Name: "Fay"}
 	if resp := s.signIn(t, browser(t), "/"); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("domain in another case: status %d", resp.StatusCode)
+	}
+}
+
+func TestGoogleWorkspaceDomains(t *testing.T) {
+	s := newSite(t, func(c *Config) { c.Google, c.AllowedEmailDomains = true, []string{"studio.example"} })
+	tests := []struct {
+		name   string
+		claims oidctest.Claims
+		ok     bool
+	}{
+		{"workspace account", oidctest.Claims{Subject: "w", Email: "wes@studio.example", EmailVerified: true, HostedDomain: "studio.example"}, true},
+		// A personal Google account can carry a work address; only hd shows
+		// that the organisation manages it.
+		{"personal account with a work email", oidctest.Claims{Subject: "p", Email: "pat@studio.example", EmailVerified: true}, false},
+		{"another workspace", oidctest.Claims{Subject: "o", Email: "oli@other.example", EmailVerified: true, HostedDomain: "other.example"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s.claims = tt.claims
+			c := browser(t)
+			resp := s.signIn(t, c, "/")
+			if tt.ok && resp.StatusCode != http.StatusSeeOther {
+				t.Errorf("status %d", resp.StatusCode)
+			}
+			if !tt.ok {
+				failedWith(t, resp, ErrorDomain)
+			}
+		})
+	}
+
+	// With one domain, Google's account chooser is told to offer only it.
+	resp := get(t, browser(t), s.url+LoginPath)
+	u, _ := url.Parse(resp.Header.Get("Location"))
+	if u.Query().Get("hd") != "studio.example" {
+		t.Errorf("authorize URL %q has no hd hint", resp.Header.Get("Location"))
 	}
 }
 
@@ -505,7 +565,7 @@ func TestConfigIsValidated(t *testing.T) {
 	public, _ := url.Parse("https://scenara.example")
 	valid := Config{
 		PublicURL: public, Issuer: "https://idp", ClientID: "c", ClientSecret: "s",
-		Scopes: []string{"openid", "email"}, SessionTTL: time.Hour, LoginTTL: time.Minute,
+		Scopes: []string{"openid", "email"}, SessionTTL: time.Hour, LoginTTL: time.Minute, DesktopSessionTTL: time.Hour,
 		HTTPClient: &http.Client{Timeout: time.Second}, Now: time.Now,
 	}
 	if err := valid.validate(); err != nil {

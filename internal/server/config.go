@@ -31,6 +31,7 @@ const (
 	EnvAllowedEmailDomains    = "SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS"
 	EnvRequireVerifiedEmail   = "SCENARA_SERVER_REQUIRE_VERIFIED_EMAIL"
 	EnvSessionTTL             = "SCENARA_SERVER_SESSION_TTL"
+	EnvDesktopSessionTTL      = "SCENARA_SERVER_DESKTOP_SESSION_TTL"
 	EnvLoginTTL               = "SCENARA_SERVER_LOGIN_TTL"
 	EnvSessionCleanupInterval = "SCENARA_SERVER_SESSION_CLEANUP_INTERVAL"
 	EnvWebDir                 = "SCENARA_SERVER_WEB_DIR"
@@ -65,15 +66,18 @@ type Config struct {
 	OIDCClientSecret string
 	OIDCScopes       []string
 	OIDCTimeout      time.Duration
-	// OIDCProviderName is what the sign-in button calls the provider, such
-	// as "Google". Optional.
+	// OIDCProviderName is what the sign-in button calls the provider. It
+	// defaults to "Google" when the issuer is Google.
 	OIDCProviderName string
-	// AllowedEmailDomains limits sign-in to these email domains. Empty
-	// allows any; set it when the provider is public, like Google.
+	// AllowedEmailDomains limits sign-in to these organisations. With
+	// Google they are Workspace domains, checked against the account's hd
+	// claim. Empty allows any account; set it when the provider is public.
 	AllowedEmailDomains  []string
 	RequireVerifiedEmail bool
 	SessionTTL           time.Duration
-	LoginTTL             time.Duration
+	// DesktopSessionTTL is how long the desktop app stays signed in.
+	DesktopSessionTTL time.Duration
+	LoginTTL          time.Duration
 	// SessionCleanupInterval is how often expired sessions are deleted.
 	SessionCleanupInterval time.Duration
 
@@ -115,6 +119,7 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		OIDCProviderName:       r.Str(EnvOIDCProviderName, ""),
 		RequireVerifiedEmail:   r.Bool(EnvRequireVerifiedEmail, true),
 		SessionTTL:             r.Duration(EnvSessionTTL, 7*24*time.Hour),
+		DesktopSessionTTL:      r.Duration(EnvDesktopSessionTTL, 90*24*time.Hour),
 		LoginTTL:               r.Duration(EnvLoginTTL, 10*time.Minute),
 		SessionCleanupInterval: r.Duration(EnvSessionCleanupInterval, time.Hour),
 		WebDir:                 r.Str(EnvWebDir, ""),
@@ -131,6 +136,9 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 	}
 	for _, d := range r.List(EnvAllowedEmailDomains) {
 		cfg.AllowedEmailDomains = append(cfg.AllowedEmailDomains, strings.ToLower(strings.TrimPrefix(d, "@")))
+	}
+	if cfg.OIDCProviderName == "" && cfg.Google() {
+		cfg.OIDCProviderName = "Google"
 	}
 	cfg.PublicURL = publicURL(r, r.Str(EnvPublicURL, ""))
 	cfg.OIDCClientSecret = clientSecret(r, readFile)
@@ -211,7 +219,7 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("%s must be at least 1", EnvMaxBodyBytes))
 	}
 	for name, d := range map[string]time.Duration{
-		EnvOIDCTimeout: c.OIDCTimeout, EnvSessionTTL: c.SessionTTL, EnvLoginTTL: c.LoginTTL,
+		EnvOIDCTimeout: c.OIDCTimeout, EnvSessionTTL: c.SessionTTL, EnvDesktopSessionTTL: c.DesktopSessionTTL, EnvLoginTTL: c.LoginTTL,
 		EnvSessionCleanupInterval: c.SessionCleanupInterval, EnvReadHeaderTimeout: c.ReadHeaderTimeout,
 		EnvReadTimeout: c.ReadTimeout, EnvWriteTimeout: c.WriteTimeout, EnvIdleTimeout: c.IdleTimeout,
 		EnvShutdownTimeout: c.ShutdownTimeout, EnvLivePingInterval: c.LivePingInterval,
@@ -223,3 +231,6 @@ func (c *Config) validate() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Google reports whether the identity provider is Google.
+func (c Config) Google() bool { return strings.TrimSuffix(c.OIDCIssuer, "/") == auth.GoogleIssuer }

@@ -10,17 +10,42 @@ import (
 	"time"
 )
 
+const createDesktopGrant = `-- name: CreateDesktopGrant :exec
+INSERT INTO desktop_grants (code_hash, user_id, challenge, expires_at)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateDesktopGrantParams struct {
+	CodeHash  []byte
+	UserID    string
+	Challenge string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CreateDesktopGrant(ctx context.Context, arg CreateDesktopGrantParams) error {
+	_, err := q.db.Exec(ctx, createDesktopGrant,
+		arg.CodeHash,
+		arg.UserID,
+		arg.Challenge,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const createLogin = `-- name: CreateLogin :exec
-INSERT INTO logins (state_hash, verifier, nonce, return_to, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO logins (state_hash, verifier, nonce, return_to, expires_at, desktop_redirect, desktop_state, desktop_challenge)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type CreateLoginParams struct {
-	StateHash []byte
-	Verifier  string
-	Nonce     string
-	ReturnTo  string
-	ExpiresAt time.Time
+	StateHash        []byte
+	Verifier         string
+	Nonce            string
+	ReturnTo         string
+	ExpiresAt        time.Time
+	DesktopRedirect  string
+	DesktopState     string
+	DesktopChallenge string
 }
 
 func (q *Queries) CreateLogin(ctx context.Context, arg CreateLoginParams) error {
@@ -30,6 +55,9 @@ func (q *Queries) CreateLogin(ctx context.Context, arg CreateLoginParams) error 
 		arg.Nonce,
 		arg.ReturnTo,
 		arg.ExpiresAt,
+		arg.DesktopRedirect,
+		arg.DesktopState,
+		arg.DesktopChallenge,
 	)
 	return err
 }
@@ -91,6 +119,18 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const deleteExpiredDesktopGrants = `-- name: DeleteExpiredDesktopGrants :execrows
+DELETE FROM desktop_grants WHERE expires_at <= $1
+`
+
+func (q *Queries) DeleteExpiredDesktopGrants(ctx context.Context, expiresAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredDesktopGrants, expiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteExpiredLogins = `-- name: DeleteExpiredLogins :execrows
@@ -214,9 +254,31 @@ func (q *Queries) SessionUser(ctx context.Context, arg SessionUserParams) (User,
 	return i, err
 }
 
+const takeDesktopGrant = `-- name: TakeDesktopGrant :one
+DELETE FROM desktop_grants WHERE code_hash = $1 AND expires_at > $2
+RETURNING code_hash, user_id, challenge, expires_at
+`
+
+type TakeDesktopGrantParams struct {
+	CodeHash  []byte
+	ExpiresAt time.Time
+}
+
+func (q *Queries) TakeDesktopGrant(ctx context.Context, arg TakeDesktopGrantParams) (DesktopGrant, error) {
+	row := q.db.QueryRow(ctx, takeDesktopGrant, arg.CodeHash, arg.ExpiresAt)
+	var i DesktopGrant
+	err := row.Scan(
+		&i.CodeHash,
+		&i.UserID,
+		&i.Challenge,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const takeLogin = `-- name: TakeLogin :one
 DELETE FROM logins WHERE state_hash = $1 AND expires_at > $2
-RETURNING state_hash, verifier, nonce, return_to, expires_at
+RETURNING state_hash, verifier, nonce, return_to, expires_at, desktop_redirect, desktop_state, desktop_challenge
 `
 
 type TakeLoginParams struct {
@@ -233,6 +295,9 @@ func (q *Queries) TakeLogin(ctx context.Context, arg TakeLoginParams) (Login, er
 		&i.Nonce,
 		&i.ReturnTo,
 		&i.ExpiresAt,
+		&i.DesktopRedirect,
+		&i.DesktopState,
+		&i.DesktopChallenge,
 	)
 	return i, err
 }

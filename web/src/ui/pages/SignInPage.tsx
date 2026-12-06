@@ -1,17 +1,33 @@
-import { Clapperboard, LogIn } from "lucide-react";
-import { useState } from "react";
+import { Clapperboard, LogIn, PenLine, ShieldCheck } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { Platform } from "../../platform";
 import { Button } from "../components/Button";
+import { Callout } from "../components/Feedback";
 import { GoogleMark } from "../components/GoogleMark";
+import { domainList, providerName, returnTo, signInNotice, type SignInInfo } from "./signIn";
 
-/** The front door of the hosted service. Sign-in itself happens at the identity provider. */
-export function SignInPage({ platform, provider }: { platform: Platform; provider?: string | undefined }) {
+/**
+ * The front door of the hosted service. Signing in happens at the identity
+ * provider; this page starts it, and explains how the last attempt ended.
+ */
+export interface SignInPageProps {
+  platform: Platform;
+  info: SignInInfo | undefined;
+  /** Starts working in this browser, without an account. */
+  onStartWithoutAccount: () => void;
+}
+
+export function SignInPage({ platform, info, onStartWithoutAccount }: SignInPageProps) {
   const [busy, setBusy] = useState(false);
+  const notice = useMemo(() => signInNotice(new URLSearchParams(location.search), info), [info]);
+  const google = info?.provider === "Google";
+  const domains = info?.domains ?? [];
+
   const signIn = () => {
     setBusy(true);
-    platform.signIn();
+    platform.signIn(returnTo(location));
   };
-  const google = provider?.toLowerCase() === "google";
+
   return (
     <main className="auth-page">
       <section className="auth-panel">
@@ -20,23 +36,41 @@ export function SignInPage({ platform, provider }: { platform: Platform; provide
             <span className="brand-mark"><Clapperboard size={15} aria-hidden /></span>
             SCENARA
           </span>
+
           <header>
-            <h1>Write together, from the first idea to the final frame</h1>
-            <p>Sign in to open your projects and the screenplays shared with you.</p>
+            <h1>Write your screenplay</h1>
+            <p>
+              Sign in to keep your work in sync across devices and write together with others
+              {domains.length > 0 ? <>, using your <strong>{domainList(domains)}</strong> {google ? "Google Workspace" : "work"} account</> : null}.
+            </p>
           </header>
+
+          {notice && (
+            <Callout tone={notice.tone}>
+              <strong className="callout-title">{notice.title}</strong>
+              {notice.body}
+            </Callout>
+          )}
+
           {google ? (
             <button type="button" className="btn btn-lg btn-block btn-google" onClick={signIn} disabled={busy} aria-busy={busy || undefined}>
               <GoogleMark />
-              Continue with Google
+              {busy ? "Redirecting to Google…" : "Sign in with Google"}
             </button>
           ) : (
             <Button variant="primary" size="lg" icon={LogIn} block busy={busy} onClick={signIn}>
-              {provider ? `Continue with ${provider}` : "Continue with single sign-on"}
+              Continue with {providerName(info)}
             </Button>
           )}
-          <p className="auth-legal">
-            You’ll sign in with your {google ? "Google" : "organisation’s"} account. SCENARA never sees your password.
-          </p>
+
+          <div className="auth-divider"><span>or</span></div>
+          <Button size="lg" icon={PenLine} block onClick={onStartWithoutAccount}>Start without an account</Button>
+          <p className="auth-note">Your work stays in this browser. Sign in any time to keep it in your account.</p>
+
+          <footer className="auth-footer">
+            <p><ShieldCheck size={14} aria-hidden /> Your password stays with {google ? "Google" : providerName(info)}; SCENARA never sees it.</p>
+            {domains.length > 0 && <p>Trouble signing in? Contact your workspace administrator.</p>}
+          </footer>
         </div>
       </section>
       <section className="auth-art" aria-hidden>

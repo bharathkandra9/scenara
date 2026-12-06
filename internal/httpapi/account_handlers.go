@@ -14,6 +14,15 @@ type Identity struct {
 	Name  string `json:"name"`
 }
 
+// SignIn describes how people sign in to this server.
+type SignIn struct {
+	// Provider names the identity provider, such as "Google". May be empty.
+	Provider string `json:"provider"`
+	// Domains are the organisation domains whose accounts may sign in.
+	// Empty means any account the provider vouches for.
+	Domains []string `json:"domains"`
+}
+
 type meResponse struct {
 	// User is nil when nobody is signed in, and always on the desktop.
 	User *Identity `json:"user"`
@@ -22,9 +31,8 @@ type meResponse struct {
 	Accounts bool `json:"accounts"`
 	// Live says whether /documents/{id}/live is available.
 	Live bool `json:"live"`
-	// SignInProvider names where people sign in, such as "Google". Empty
-	// when not configured, and on the desktop.
-	SignInProvider string `json:"signInProvider,omitempty"`
+	// SignIn is absent on the desktop, which has no sign-in.
+	SignIn *SignIn `json:"signIn,omitempty"`
 }
 
 type membersResponse struct {
@@ -37,7 +45,7 @@ type setMemberRequest struct {
 }
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) error {
-	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil, SignInProvider: a.provider}
+	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil, SignIn: a.signIn}
 	if a.identity != nil {
 		if id, ok := a.identity(r.Context()); ok {
 			resp.User = &id
@@ -86,13 +94,18 @@ func (a *api) removeMember(w http.ResponseWriter, r *http.Request) error {
 }
 
 // anonymousRoutes may be called by someone who is not signed in: enough to
-// check the server and learn that signing in is needed.
+// check the server and learn that signing in is needed, and the stateless
+// conversions the web app uses while working without an account, which
+// read and store nothing.
 var anonymousRoutes = func() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, pattern := range []string{
 		"GET /api/v1/health",
 		"GET /api/v1/me",
 		"GET /api/v1/format-specs/screenplay/{version}",
+		"POST /api/v1/screenplay/statistics",
+		"POST /api/v1/interchange/fountain/import",
+		"POST /api/v1/interchange/fountain/export",
 	} {
 		mux.Handle(pattern, http.NotFoundHandler())
 	}

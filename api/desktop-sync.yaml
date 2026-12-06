@@ -1,0 +1,193 @@
+openapi: 3.1.0
+info:
+  title: SCENARA desktop sync
+  version: 1.0.0
+  description: |
+    Endpoints only the desktop sidecar serves, beside the shared API in
+    openapi.yaml, so the desktop app can sign in to a SCENARA server and keep
+    chosen projects in sync with the account (ADR 0006). They take the same
+    per-launch token as the rest of the sidecar.
+
+    `/sync/v1/remote/api/v1/...` forwards to the server's `/api/v1/...` (see
+    openapi.yaml) with the account's session, which never reaches the
+    webview. A WebSocket there may carry the sidecar token as
+    `?access_token=`. When the server ends the session, the proxy answers 401
+    and the account's `signedIn` becomes false.
+
+    Errors use the shared Error shape, with the codes listed in ErrorCode.
+security:
+  - sidecarToken: []
+paths:
+  /sync/v1/account:
+    get:
+      operationId: getSyncAccount
+      summary: The account, and how a sign-in under way is going
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncAccount" }
+  /sync/v1/account/sign-in:
+    post:
+      operationId: startSyncSignIn
+      summary: Start signing in to a server in the system browser
+      description: |
+        Checks that the address is a SCENARA server with accounts, opens the
+        sign-in in the system browser, and returns its URL, in case the
+        browser cannot be opened. Poll `GET /sync/v1/account` for the outcome.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [server]
+              properties:
+                server:
+                  type: string
+                  description: https URL of the server (http only for this computer).
+      responses:
+        "202":
+          description: Signing in has started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizeUrl]
+                properties:
+                  authorizeUrl: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelSyncSignIn
+      summary: Stop a sign-in under way
+      responses:
+        "204": { description: Stopped }
+  /sync/v1/account/sign-out:
+    post:
+      operationId: syncSignOut
+      summary: Sign out of the server
+      description: Ends the session at the server and forgets it. The account and its links are kept for signing in again.
+      responses:
+        "204": { description: Signed out }
+  /sync/v1/links:
+    get:
+      operationId: getSyncLinks
+      summary: Which local projects and documents are synced, and to what
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncLinks" }
+  /sync/v1/links/{kind}/{id}:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [projects, documents] } }
+      - { name: id, in: path, required: true, description: The local id., schema: { type: string } }
+    put:
+      operationId: putSyncLink
+      summary: Sync a local project or document with one on the server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [remoteId]
+              properties:
+                remoteId: { type: string }
+      responses:
+        "200":
+          description: The links after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncLinks" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSyncLink
+      summary: Stop syncing a local project or document
+      responses:
+        "200":
+          description: The links after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncLinks" }
+        "409": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    sidecarToken:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: Failed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { $ref: "#/components/schemas/ErrorCode" }
+                  message: { type: string }
+                  requestId: { type: string }
+  schemas:
+    ErrorCode:
+      type: string
+      enum: [invalid_request, not_a_server, server_unreachable, conflict, unauthorized, not_found, internal_error]
+    SyncUser:
+      type: object
+      required: [id, email, name]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+    SyncAccount:
+      type: object
+      required: [account, defaultServer, signIn]
+      properties:
+        account:
+          description: The last server signed in to. Null if never.
+          oneOf:
+            - type: object
+              required: [server, user, expiresAt, signedIn]
+              properties:
+                server: { type: string }
+                user: { $ref: "#/components/schemas/SyncUser" }
+                expiresAt: { type: string, format: date-time }
+                signedIn:
+                  type: boolean
+                  description: False once signed out or the session has ended.
+            - type: "null"
+        defaultServer:
+          type: string
+          description: The server to offer when signing in for the first time. May be empty.
+        signIn:
+          type: object
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: ["", waiting, failed]
+            error:
+              type: string
+              description: |
+                Why a sign-in failed: a server reason (see openapi.yaml, Me.accounts),
+                or `expired`, `unreachable` or `unavailable`.
+    SyncLinks:
+      type: object
+      required: [projects, documents]
+      properties:
+        projects:
+          type: object
+          additionalProperties: { type: string }
+          description: Local project id to server project id.
+        documents:
+          type: object
+          additionalProperties: { type: string }
+          description: Local document id to server document id.

@@ -219,6 +219,38 @@ func TestSessionsAndLogins(t *testing.T) {
 		t.Errorf("expired login: %v", err)
 	}
 
+	desktop := auth.Login{
+		StateHash: []byte("desktop"), Verifier: "v", Nonce: "n", ReturnTo: "/", ExpiresAt: now.Add(time.Minute),
+		Desktop: &auth.DesktopLogin{RedirectURI: "http://127.0.0.1:1/callback", State: "app", Challenge: "c"},
+	}
+	if err := store.CreateLogin(ctx, desktop); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.TakeLogin(ctx, desktop.StateHash, now); err != nil || got.Desktop == nil || *got.Desktop != *desktop.Desktop {
+		t.Errorf("take desktop login: %+v, %v", got, err)
+	}
+	if got.Desktop != nil {
+		t.Error("a web login came back as a desktop one")
+	}
+
+	grant := auth.DesktopGrant{CodeHash: []byte("code"), UserID: user.ID, Challenge: "c", ExpiresAt: now.Add(time.Minute)}
+	if err := store.CreateDesktopGrant(ctx, grant); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := store.TakeDesktopGrant(ctx, grant.CodeHash, now); err != nil || g.UserID != user.ID || g.Challenge != "c" {
+		t.Errorf("take grant: %+v, %v", g, err)
+	}
+	if _, err := store.TakeDesktopGrant(ctx, grant.CodeHash, now); !errors.Is(err, auth.ErrNotFound) {
+		t.Errorf("a grant is used once: %v", err)
+	}
+	staleGrant := auth.DesktopGrant{CodeHash: []byte("old"), UserID: user.ID, Challenge: "c", ExpiresAt: now.Add(-time.Second)}
+	if err := store.CreateDesktopGrant(ctx, staleGrant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.TakeDesktopGrant(ctx, staleGrant.CodeHash, now); !errors.Is(err, auth.ErrNotFound) {
+		t.Errorf("expired grant: %v", err)
+	}
+
 	if err := store.DeleteExpired(ctx, now); err != nil {
 		t.Fatal(err)
 	}

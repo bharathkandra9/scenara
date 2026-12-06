@@ -30,7 +30,8 @@ directly.
 
 2. **Local first.** A project works fully offline on desktop. Sync is
    optional and starts when the user signs in and links the project to the
-   hosted service. On the web, the hosted service is the local store.
+   hosted service. On the web, the hosted service is the store once signed
+   in; before that, the browser is (ADR 0006).
 
 3. **Merging comes from the CRDT.** Concurrent and offline edits to screenplay
    text and structure merge automatically under Yjs rules. There is no

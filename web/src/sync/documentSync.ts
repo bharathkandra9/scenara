@@ -38,11 +38,16 @@ export const defaultSyncOptions: SyncOptions = {
   compactEvery: 200,
 };
 
-/** Marks updates that came from the server, so they are not sent back. */
-const remoteOrigin = Symbol("remote");
-
 export class DocumentSync {
-  readonly doc = new Y.Doc();
+  /**
+   * The document. Several syncs can share one, each with its own backend:
+   * on the desktop, a synced document is kept in step with the sidecar and
+   * the server at once. Each marks the updates it applies with its own
+   * origin, so it does not send them back, while the others do pass them on.
+   */
+  readonly doc: Y.Doc;
+  private readonly origin = Symbol("backend");
+  private readonly ownsDoc: boolean;
   private pending: Uint8Array[] = [];
   /** The newest seq fetched from the server: the cursor for pulling. */
   private fetchedThrough = 0;
@@ -60,19 +65,28 @@ export class DocumentSync {
     private readonly api: SyncApi,
     readonly documentId: string,
     private readonly options: SyncOptions = defaultSyncOptions,
+    doc?: Y.Doc,
   ) {
     this.retryDelay = options.retryDelayMs;
+    this.ownsDoc = !doc;
+    this.doc = doc ?? new Y.Doc();
   }
 
-  /** Loads the document from the server, then starts sending local edits. */
+  /**
+   * Loads the document from the backend, then starts sending local edits.
+   * Content the shared document already holds and the backend lacks (say,
+   * offline edits made elsewhere) is sent too.
+   */
   async load(): Promise<void> {
     const state = await this.api.getSyncState(this.documentId, 0);
     // Closed while loading (the view went away): there is nothing to start.
     if (this.destroyed) return;
+    const before = this.ownsDoc ? undefined : Y.encodeStateAsUpdate(this.doc);
     this.apply(state);
     this.sentSinceCompaction = state.updates.length;
     this.doc.on("update", this.onUpdate);
     this.setStatus("saved");
+    if (before && before.length > 2) this.onUpdate(before, undefined);
   }
 
   /** Fetches and applies updates other clients have sent since the last pull. */
@@ -152,12 +166,12 @@ export class DocumentSync {
     } finally {
       this.destroyed = true;
       clearTimeout(this.flushTimer);
-      this.doc.destroy();
+      if (this.ownsDoc) this.doc.destroy();
     }
   }
 
   private onUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === remoteOrigin) return;
+    if (origin === this.origin) return;
     this.pending.push(update);
     this.setStatus("saving");
     if (this.flushTimer === undefined) {
@@ -167,9 +181,9 @@ export class DocumentSync {
 
   private apply(state: SyncState) {
     Y.transact(this.doc, () => {
-      if (state.snapshot) Y.applyUpdate(this.doc, fromBase64(state.snapshot.state), remoteOrigin);
-      for (const update of state.updates) Y.applyUpdate(this.doc, fromBase64(update.data), remoteOrigin);
-    }, remoteOrigin);
+      if (state.snapshot) Y.applyUpdate(this.doc, fromBase64(state.snapshot.state), this.origin);
+      for (const update of state.updates) Y.applyUpdate(this.doc, fromBase64(update.data), this.origin);
+    }, this.origin);
     this.fetchedThrough = Math.max(this.fetchedThrough, state.latestSeq);
   }
 
