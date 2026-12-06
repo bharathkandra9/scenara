@@ -29,7 +29,15 @@ jobs:
     env:
       SCENARA_TEST_DATABASE_URL: postgres://scenara:scenara@127.0.0.1:5432/scenara_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -46,7 +54,15 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -60,7 +76,15 @@ jobs:
   desktop:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
       - name: System libraries for the webview
         run: |
           sudo apt-get update

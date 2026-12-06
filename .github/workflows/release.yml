@@ -14,7 +14,15 @@ jobs:
   check-version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
       - name: The tag matches the app version
         run: |
           version=$(jq -r .version desktop/src-tauri/tauri.conf.json)
@@ -45,7 +53,15 @@ jobs:
       # build-sidecar.mjs builds the Go sidecar for this target.
       TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
