@@ -65,6 +65,21 @@ func TestSignInSettings(t *testing.T) {
 	}
 }
 
+func TestGoogleIsRecognised(t *testing.T) {
+	env := validEnv()
+	env[EnvOIDCIssuer] = "https://accounts.google.com"
+	cfg, err := load(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Google() || cfg.OIDCProviderName != "Google" {
+		t.Errorf("google %v, provider name %q", cfg.Google(), cfg.OIDCProviderName)
+	}
+	if cfg, _ := load(validEnv()); cfg.Google() || cfg.OIDCProviderName != "" {
+		t.Errorf("another issuer taken for Google: %q", cfg.OIDCProviderName)
+	}
+}
+
 func TestLoadConfigRejects(t *testing.T) {
 	for name, edit := range map[string]func(map[string]string){
 		"no public URL":       func(e map[string]string) { delete(e, EnvPublicURL) },

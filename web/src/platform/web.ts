@@ -6,11 +6,17 @@ import type { FileFilter, OpenedFile, Platform } from "./platform";
 /** Where the hosted service starts and ends a sign-in (outside the API). */
 const loginPath = "/auth/login";
 const logoutPath = "/auth/logout";
+/** The web app's sign-in page (ui/pages/signIn.ts). */
+const signInPage = "/signin";
 
 export function createWebPlatform(apiBase: string): Platform {
-  const signIn = () => {
-    const returnTo = location.pathname + location.search;
-    location.assign(`${loginPath}?returnTo=${encodeURIComponent(returnTo)}`);
+  let sessionEnded = false;
+  /** Shows the sign-in page, explaining that the session ended, and comes back here after. */
+  const sessionEnd = () => {
+    if (sessionEnded || location.pathname === signInPage) return;
+    sessionEnded = true;
+    const q = new URLSearchParams({ error: "session", returnTo: location.pathname + location.search });
+    location.assign(`${signInPage}?${q}`);
   };
   return {
     kind: "web",
@@ -18,9 +24,9 @@ export function createWebPlatform(apiBase: string): Platform {
     transport: {
       async fetch(path, init = {}) {
         const response = await fetch(apiBase + path, { ...init, credentials: "same-origin" });
-        // The session ended (expired, or signed out elsewhere): sign in again.
-        // /me answers without a session, so this never loops.
-        if (response.status === 401) signIn();
+        // The session ended (expired, or signed out elsewhere). /me answers
+        // without a session, so this never loops.
+        if (response.status === 401) sessionEnd();
         return response;
       },
     },
@@ -29,10 +35,12 @@ export function createWebPlatform(apiBase: string): Platform {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       return url.href;
     },
-    signIn,
+    signIn(returnTo: string) {
+      location.assign(`${loginPath}?returnTo=${encodeURIComponent(returnTo)}`);
+    },
     async signOut() {
       await fetch(logoutPath, { method: "POST", credentials: "same-origin" });
-      location.assign("/");
+      location.assign(`${signInPage}?signedOut=1`);
     },
     openTextFile(filter: FileFilter) {
       return new Promise<OpenedFile | null>((resolve, reject) => {

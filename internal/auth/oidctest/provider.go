@@ -32,6 +32,8 @@ type Claims struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	// HostedDomain is sent as Google's hd claim when set.
+	HostedDomain string
 }
 
 // Options configures a Provider.
@@ -105,72 +107,29 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// testAccounts are offered as one-click sign-ins, so trying sharing
-// between people takes two clicks instead of typing.
-var testAccounts = []struct{ Email, Name, Role string }{
-	{"ana@example.com", "Ana Ortega", "Writer"},
-	{"ben@example.com", "Ben Carter", "Producer"},
-	{"cara@example.com", "Cara Diaz", "Script supervisor"},
-}
-
 var form = template.Must(template.New("form").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Development sign-in</title>
+<title>Local identity provider</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--fg:#1d1f24;--muted:#5f636c;--border:#e3e3df;--strong:#d0d0cb;--hover:rgb(20 22 28/.05);--accent:#4353c9;--accent-h:#3746b3;--warn-bg:#fdf2e1;--warn:#a86200}
-@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#1e2024;--fg:#ececea;--muted:#a3a6ad;--border:#2c2e33;--strong:#3a3d43;--hover:rgb(255 255 255/.05);--accent:#6474e5;--accent-h:#7584ee;--warn-bg:rgb(224 160 58/.14);--warn:#e0a03a}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-main{width:min(26rem,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgb(16 18 24/.08);padding:1.75rem}
-.top{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:1.25rem}
-.brand{display:flex;align-items:center;gap:.5rem;font-weight:600;letter-spacing:.08em;font-size:13px}
-.mark{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--fg);color:var(--card);font-size:13px;letter-spacing:0}
-.badge{font-size:12px;font-weight:500;padding:.15rem .55rem;border-radius:999px;background:var(--warn-bg);color:var(--warn)}
-h1{font-size:20px;margin:0 0 .25rem;letter-spacing:-.01em}p{margin:0;color:var(--muted)}
-.accounts{display:grid;gap:.375rem;margin:1.25rem 0}
-.accounts form{margin:0}
-.account{display:flex;align-items:center;gap:.75rem;width:100%;padding:.6rem .75rem;border:1px solid var(--border);border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.account:hover{background:var(--hover);border-color:var(--strong)}
-.avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:999px;color:#fff;font-weight:600;font-size:12px;flex:none}
-.who{flex:1;display:grid}.who b{font-weight:500}.who span{font-size:12px;color:var(--muted)}
-.divider{display:flex;align-items:center;gap:.75rem;color:var(--muted);font-size:12px;margin:1rem 0}.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--border)}
+:root{color-scheme:light dark;--bg:#f4f4f2;--card:#fff;--fg:#1d1f24;--muted:#5f636c;--border:#e3e3df;--strong:#cfcfca;--accent:#4353c9}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#1e2024;--fg:#ececea;--muted:#a3a6ad;--border:#2c2e33;--strong:#3a3d43;--accent:#6474e5}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(24rem,100%);background:var(--card);border:1px solid var(--border);border-radius:10px;padding:1.5rem}
+h1{font-size:16px;margin:0 0 .25rem}p{margin:0 0 1.25rem;color:var(--muted);font-size:13px}
 label{display:grid;gap:.25rem;margin-bottom:.75rem;font-size:13px;font-weight:500}
-input[type=email],input[name=name]{height:40px;padding:0 .75rem;border:1px solid var(--strong);border-radius:6px;background:var(--card);color:inherit;font:inherit}
-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
-.submit{width:100%;height:40px;border:0;border-radius:6px;background:var(--accent);color:#fff;font:inherit;font-weight:500;cursor:pointer}.submit:hover{background:var(--accent-h)}
-footer{margin-top:1rem;font-size:12px;color:var(--muted);text-align:center}
+input{height:36px;padding:0 .625rem;border:1px solid var(--strong);border-radius:6px;background:var(--card);color:inherit;font:inherit}
+input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+button{width:100%;height:36px;margin-top:.25rem;border:0;border-radius:6px;background:var(--accent);color:#fff;font:inherit;font-weight:500;cursor:pointer}
 </style></head>
 <body><main>
-<div class="top"><span class="brand"><span class="mark">S</span>SCENARA</span><span class="badge">Local testing only</span></div>
-<h1>Choose a test account</h1>
-<p>This stands in for your organisation's sign-in while developing. Anyone can sign in as anyone.</p>
-<div class="accounts">
-{{range $i, $a := .Accounts}}<form method="post">{{range $k, $v := $.Params}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
-<input type="hidden" name="email" value="{{$a.Email}}"><input type="hidden" name="name" value="{{$a.Name}}">
-<button class="account" type="submit"><span class="avatar" style="background:{{index $.Colors $i}}">{{$a.Initials}}</span>
-<span class="who"><b>{{$a.Name}}</b><span>{{$a.Email}} · {{$a.Role}}</span></span></button></form>
-{{end}}</div>
-<div class="divider">or use any email</div>
+<h1>Local identity provider</h1>
+<p>For automated tests and offline development. It signs in whoever is entered here, without a password.</p>
 <form method="post">{{range $k, $v := .Params}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
-<label>Email<input name="email" type="email" required placeholder="name@example.com" autocomplete="off"></label>
-<label>Name<input name="name" required placeholder="Your name" autocomplete="off"></label>
-<button class="submit" type="submit">Sign in</button></form>
-<footer>Development sign-in provider · not for production use</footer>
+<label>Email<input name="email" type="email" required autocomplete="off" autofocus></label>
+<label>Name<input name="name" required autocomplete="off"></label>
+<button type="submit">Continue</button></form>
 </main></body></html>
 `))
-
-type formAccount struct{ Email, Name, Role, Initials string }
-
-func formAccounts() []formAccount {
-	accounts := make([]formAccount, 0, len(testAccounts))
-	for _, a := range testAccounts {
-		initials := ""
-		for _, w := range strings.Fields(a.Name) {
-			initials += strings.ToUpper(w[:1])
-		}
-		accounts = append(accounts, formAccount{a.Email, a.Name, a.Role, initials})
-	}
-	return accounts
-}
 
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -205,12 +164,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 			params[k] = q.Get(k)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		data := struct {
-			Params   map[string]string
-			Accounts []formAccount
-			Colors   []template.CSS
-		}{params, formAccounts(), []template.CSS{"#4353c9", "#0f7b6c", "#b4532a"}}
-		_ = form.Execute(w, data) // a failed write to the browser has no one to report to
+		_ = form.Execute(w, struct{ Params map[string]string }{params}) // a failed write to the browser has no one to report to
 		return
 	}
 
@@ -275,11 +229,15 @@ func (p *Provider) sign(g grant) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(map[string]any{
+	claims := map[string]any{
 		"iss": p.opts.Issuer, "sub": g.claims.Subject, "aud": p.opts.ClientID,
 		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": g.nonce,
 		"email": g.claims.Email, "email_verified": g.claims.EmailVerified, "name": g.claims.Name,
-	})
+	}
+	if g.claims.HostedDomain != "" {
+		claims["hd"] = g.claims.HostedDomain
+	}
+	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
 	}

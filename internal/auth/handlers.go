@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/subtle"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -40,6 +39,9 @@ type claims struct {
 	EmailVerified     *bool  `json:"email_verified"`
 	Name              string `json:"name"`
 	PreferredUsername string `json:"preferred_username"`
+	// HostedDomain is Google's hd claim: the Workspace domain that manages
+	// the account. Personal Google accounts have none.
+	HostedDomain string `json:"hd"`
 }
 
 // login starts a sign-in: it records what the callback will need and sends
@@ -52,7 +54,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "start sign-in", "error", err)
-		s.page(w, http.StatusInternalServerError, "Signing in is not working right now. Please try again shortly.")
+		s.fail(w, r, ErrorUnavailable, r.URL.Query().Get("returnTo"))
 		return
 	}
 	// The state is also kept in a cookie, so the callback only completes in
@@ -61,8 +63,14 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// prompt=select_account (standard OpenID Connect) lets people choose
 	// which of their accounts to use, such as work rather than personal.
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier),
-		oauth2.SetAuthURLParam("prompt", "select_account")), http.StatusFound)
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier),
+		oauth2.SetAuthURLParam("prompt", "select_account")}
+	if s.cfg.Google && len(s.cfg.AllowedEmailDomains) == 1 {
+		// Google then offers only that organisation's accounts. It is a
+		// hint for the account chooser; identify still checks the claim.
+		opts = append(opts, oauth2.SetAuthURLParam("hd", s.cfg.AllowedEmailDomains[0]))
+	}
+	http.Redirect(w, r, s.oauth.AuthCodeURL(state, opts...), http.StatusFound)
 }
 
 // callback finishes a sign-in: it checks the provider's answer, records
@@ -73,14 +81,14 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	s.setCookie(w, s.loginCookieName(), "", -1)
 	if code := q.Get("error"); code != "" {
 		s.logger.InfoContext(ctx, "sign-in refused by provider", "error", truncate(code, 64))
-		s.page(w, http.StatusForbidden, "Signing in was cancelled or refused.")
+		s.fail(w, r, ErrorCancelled, "")
 		return
 	}
 
 	state := q.Get("state")
 	cookie, err := r.Cookie(s.loginCookieName())
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
-		s.page(w, http.StatusBadRequest, "This sign-in has expired or was started in another browser.")
+		s.fail(w, r, ErrorExpired, "")
 		return
 	}
 	login, err := s.store.TakeLogin(ctx, hash(state), s.cfg.Now())
@@ -88,7 +96,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, ErrNotFound) {
 			s.logger.ErrorContext(ctx, "finish sign-in", "error", err)
 		}
-		s.page(w, http.StatusBadRequest, "This sign-in has expired or was started in another browser.")
+		s.fail(w, r, ErrorExpired, "")
 		return
 	}
 
@@ -96,22 +104,23 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var refusal refusedError
 		if errors.As(err, &refusal) {
-			s.logger.InfoContext(ctx, "sign-in refused", "reason", refusal.reason)
-			s.page(w, http.StatusForbidden, refusal.message)
+			s.logger.InfoContext(ctx, "sign-in refused", "reason", refusal.code)
+			s.fail(w, r, refusal.code, login.ReturnTo)
 			return
 		}
 		s.logger.WarnContext(ctx, "sign-in failed", "error", err)
-		s.page(w, http.StatusBadGateway, "Could not finish signing in with the identity provider. Please try again.")
+		s.fail(w, r, ErrorProvider, login.ReturnTo)
 		return
 	}
 	user, err := s.store.UpsertUser(ctx, identity, s.cfg.Now())
 	if errors.Is(err, ErrEmailTaken) {
-		s.page(w, http.StatusConflict, "Another account already uses the email address "+identity.Email+".")
+		s.logger.InfoContext(ctx, "sign-in refused", "reason", ErrorEmailTaken)
+		s.fail(w, r, ErrorEmailTaken, login.ReturnTo)
 		return
 	}
 	if err != nil {
 		s.logger.ErrorContext(ctx, "save user", "error", err)
-		s.page(w, http.StatusInternalServerError, "Signing in is not working right now. Please try again shortly.")
+		s.fail(w, r, ErrorUnavailable, login.ReturnTo)
 		return
 	}
 
@@ -121,7 +130,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		TokenHash: hash(token), UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(s.cfg.SessionTTL),
 	}); err != nil {
 		s.logger.ErrorContext(ctx, "create session", "error", err)
-		s.page(w, http.StatusInternalServerError, "Signing in is not working right now. Please try again shortly.")
+		s.fail(w, r, ErrorUnavailable, login.ReturnTo)
 		return
 	}
 	s.setCookie(w, s.sessionCookieName(), token, s.cfg.SessionTTL)
@@ -131,10 +140,10 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 // refusedError is a sign-in the provider allowed but this site refuses.
-// Its message is shown to the person.
-type refusedError struct{ reason, message string }
+// Its code is one of the Error* reasons.
+type refusedError struct{ code string }
 
-func (e refusedError) Error() string { return e.reason }
+func (e refusedError) Error() string { return "sign-in refused: " + e.code }
 
 // identify exchanges the code for tokens and reads the verified ID token.
 func (s *Service) identify(r *http.Request, code string, login Login) (Identity, error) {
@@ -160,25 +169,30 @@ func (s *Service) identify(r *http.Request, code string, login Login) (Identity,
 	}
 	email := strings.TrimSpace(c.Email)
 	if _, err := mail.ParseAddress(email); err != nil || len(email) > maxEmailLength || strings.ContainsAny(email, "<> ") {
-		return Identity{}, refusedError{"no usable email", "Your account at the identity provider has no usable email address."}
+		return Identity{}, refusedError{ErrorNoEmail}
 	}
 	if s.cfg.RequireVerifiedEmail && (c.EmailVerified == nil || !*c.EmailVerified) {
-		return Identity{}, refusedError{"email not verified", "Verify your email address with the identity provider, then sign in again."}
+		return Identity{}, refusedError{ErrorUnverified}
 	}
-	if !s.domainAllowed(email) {
-		return Identity{}, refusedError{"email domain not allowed",
-			"This SCENARA is for accounts at " + strings.Join(s.cfg.AllowedEmailDomains, ", ") + ". Sign in with your work account."}
+	if !s.domainAllowed(email, c.HostedDomain) {
+		return Identity{}, refusedError{ErrorDomain}
 	}
 	return Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Email: email, Name: displayName(c, email)}, nil
 }
 
-// domainAllowed reports whether an email's domain may sign in.
-func (s *Service) domainAllowed(email string) bool {
-	if len(s.cfg.AllowedEmailDomains) == 0 {
+// domainAllowed reports whether an account may sign in. With Google, the
+// account must be managed by an allowed Workspace domain (the hd claim);
+// with other providers, its email must be at an allowed domain.
+func (s *Service) domainAllowed(email, hostedDomain string) bool {
+	allowed := s.cfg.AllowedEmailDomains
+	if len(allowed) == 0 {
 		return true
 	}
+	if s.cfg.Google {
+		return slices.Contains(allowed, strings.ToLower(hostedDomain))
+	}
 	at := strings.LastIndexByte(email, '@')
-	return at >= 0 && slices.Contains(s.cfg.AllowedEmailDomains, strings.ToLower(email[at+1:]))
+	return at >= 0 && slices.Contains(allowed, strings.ToLower(email[at+1:]))
 }
 
 // logout ends the session. It only accepts requests from this site, so
@@ -239,41 +253,14 @@ func truncate(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
-var pageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Couldn't sign you in · SCENARA</title>
-<style>
-:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--fg:#1d1f24;--muted:#5f636c;--border:#e3e3df;--strong:#d0d0cb;--accent:#4353c9;--accent-h:#3746b3;--danger-bg:#fcecea;--danger:#c4372b}
-@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#1e2024;--fg:#ececea;--muted:#a3a6ad;--border:#2c2e33;--strong:#3a3d43;--accent:#6474e5;--accent-h:#7584ee;--danger-bg:rgb(229 88 75/.14);--danger:#e5584b}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-main{width:min(26rem,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgb(16 18 24/.08);padding:1.75rem}
-.brand{display:flex;align-items:center;gap:.5rem;font-weight:600;letter-spacing:.08em;font-size:13px;margin-bottom:1.5rem}
-.mark{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--fg);color:var(--card);letter-spacing:0}
-.icon{display:grid;place-items:center;width:36px;height:36px;border-radius:999px;background:var(--danger-bg);color:var(--danger);font-weight:700;margin-bottom:.75rem}
-h1{font-size:18px;margin:0 0 .375rem}p{margin:0;color:var(--muted)}
-.actions{display:flex;gap:.5rem;margin-top:1.5rem}
-a{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 1rem;border-radius:6px;font-weight:500;text-decoration:none}
-.primary{background:var(--accent);color:#fff}.primary:hover{background:var(--accent-h)}
-.secondary{border:1px solid var(--strong);color:var(--fg)}
-</style></head>
-<body><main>
-<div class="brand"><span class="mark">S</span>SCENARA</div>
-<div class="icon" aria-hidden="true">!</div>
-<h1>Couldn't sign you in</h1>
-<p>{{.Message}}</p>
-<div class="actions"><a class="primary" href="{{.Login}}">Try again</a><a class="secondary" href="/">Back to SCENARA</a></div>
-</main></body></html>
-`))
-
-// page shows a short message to a person whose sign-in did not complete.
-func (s *Service) page(w http.ResponseWriter, status int, message string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	h.Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	if err := pageTemplate.Execute(w, struct{ Message, Login string }{message, LoginPath}); err != nil {
-		s.logger.Debug("write page", "error", err)
+// fail ends a sign-in that did not complete by sending the person back to
+// the web app's sign-in page, which explains the reason and offers to try
+// again. returnTo, when known, is kept so trying again lands in the same place.
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, code, returnTo string) {
+	q := url.Values{"error": {code}}
+	if rt := safeReturnTo(returnTo); rt != "/" {
+		q.Set("returnTo", rt)
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, SignInPath+"?"+q.Encode(), http.StatusSeeOther)
 }

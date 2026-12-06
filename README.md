@@ -46,40 +46,49 @@ pnpm --dir web dev:server        # the hosted service locally: sign-in, sharing,
 ```
 
 `dev:server` starts PostgreSQL from `compose.yaml` with Docker, then the
-server, a test sign-in provider (anyone can sign in as any email) and the
-web app at http://localhost:1420. To use your own PostgreSQL instead, set
-`SCENARA_DEV_DATABASE_URL`. `docker compose down` stops the database;
-`docker compose down -v` also deletes its data.
+server and the web app at http://localhost:1420, signing in with Google. It
+needs a Google OAuth client:
 
-To sign in with Google instead of the test provider, create an OAuth client
-("Web application") in the Google Cloud console with
-`http://localhost:1420/auth/callback` as an authorised redirect URI, and put
-its credentials in `.env.local` at the repository root (it is git-ignored):
+1. In the Google Cloud console, under APIs & Services > Credentials, create
+   an OAuth client ID of type "Web application".
+2. Add `http://localhost:1420/auth/callback` as an authorised redirect URI.
+3. Put its credentials in `.env.local` at the repository root. The file is
+   git-ignored.
 
 ```sh
 SCENARA_DEV_GOOGLE_CLIENT_ID=....apps.googleusercontent.com
 SCENARA_DEV_GOOGLE_CLIENT_SECRET=...
-SCENARA_DEV_ALLOWED_EMAIL_DOMAINS=example.com   # optional: only these domains may sign in
+SCENARA_DEV_ALLOWED_EMAIL_DOMAINS=your-company.com   # optional: Workspace domains allowed to sign in
 ```
+
+To work offline, `pnpm --dir web dev:server --local-sign-in` uses a local
+test provider instead of Google. To use your own PostgreSQL, set
+`SCENARA_DEV_DATABASE_URL`. `docker compose down` stops the database;
+`docker compose down -v` also deletes its data.
 
 ## Running the hosted service
 
 ```sh
 SCENARA_SERVER_PUBLIC_URL=https://scenara.example.com \
 SCENARA_SERVER_DATABASE_URL=postgres://... \
-SCENARA_SERVER_OIDC_ISSUER=https://accounts.example.com \
-SCENARA_SERVER_OIDC_CLIENT_ID=scenara \
+SCENARA_SERVER_OIDC_ISSUER=https://accounts.google.com \
+SCENARA_SERVER_OIDC_CLIENT_ID=....apps.googleusercontent.com \
 SCENARA_SERVER_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc \
+SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS=your-company.com \
 SCENARA_SERVER_WEB_DIR="$PWD/web/dist" \
 go run ./cmd/scenara-server
 ```
 
 Register `<public URL>/auth/callback` as the redirect URI with the
-provider. For Google, use `https://accounts.google.com` as the issuer, set
-`SCENARA_SERVER_OIDC_PROVIDER_NAME=Google` so the sign-in page shows a
-"Continue with Google" button, and set `SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS`
-(comma-separated) so only your organisation's accounts can sign in: anyone
-with a Google account can otherwise get through. Migrations run at start-up unless `SCENARA_SERVER_MIGRATE=false`.
+provider. With Google as the issuer, the sign-in page offers "Sign in with
+Google", and `SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS` lists the Google Workspace
+domains whose accounts may sign in. Accounts are checked against Google's `hd`
+(hosted domain) claim, so a personal Google account that uses a work email
+address is refused. Without the setting, any Google account can sign in. Any
+other OpenID Connect provider works too; there the setting matches email
+domains, and `SCENARA_SERVER_OIDC_PROVIDER_NAME` names the provider on the
+button. A sign-in that does not complete returns to the web app's `/signin`
+page, which explains why. Migrations run at start-up unless `SCENARA_SERVER_MIGRATE=false`.
 Put TLS in front of it. Every variable and its default is in
 `internal/server/config.go`.
 

@@ -30,11 +30,11 @@ func TestMeReportsTheSignedInUser(t *testing.T) {
 	}
 }
 
-func TestMeNamesTheSignInProvider(t *testing.T) {
-	h := newTestAPI(t, Options{SignInProvider: "Google"})
+func TestMeDescribesSignIn(t *testing.T) {
+	h := newTestAPI(t, Options{SignIn: &SignIn{Provider: "Google", Domains: []string{"studio.example"}}})
 	me := decode[meResponse](t, do(t, h, http.MethodGet, "/api/v1/me", ""))
-	if me.SignInProvider != "Google" {
-		t.Errorf("signInProvider = %q", me.SignInProvider)
+	if me.SignIn == nil || me.SignIn.Provider != "Google" || len(me.SignIn.Domains) != 1 || me.SignIn.Domains[0] != "studio.example" {
+		t.Errorf("signIn = %+v", me.SignIn)
 	}
 }
 

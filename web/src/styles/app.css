@@ -128,7 +128,12 @@
 .auth-card .brand { font-size: var(--text-md); }
 .auth-card header { display: grid; gap: var(--space-2); }
 .auth-card header p { color: var(--fg-muted); }
-.auth-legal { font-size: var(--text-xs); color: var(--fg-subtle); }
+.auth-card header h1 { font-size: var(--text-2xl); letter-spacing: -0.01em; }
+.auth-card header strong { color: var(--fg); font-weight: 500; }
+.auth-card .callout { flex-direction: row; }
+.callout-title { display: block; font-weight: 600; margin-bottom: 2px; }
+.auth-footer { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--fg-subtle); }
+.auth-footer p { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 .auth-art {
   position: relative; overflow: hidden; display: grid; place-items: center; padding: var(--space-10);
   background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--desk);
@@ -226,3 +231,8 @@
   .page-content { padding: var(--space-6) var(--space-4) var(--space-10); }
   .scenes { display: none; }
 }
+/* On the sign-in page the notice body reads as ordinary text; the title carries the tone. */
+.auth-card .callout > div { color: var(--fg-muted); }
+.auth-card .callout-info .callout-title { color: var(--accent-fg); }
+.auth-card .callout-warning .callout-title { color: var(--warning); }
+.auth-card .callout-danger .callout-title { color: var(--danger); }

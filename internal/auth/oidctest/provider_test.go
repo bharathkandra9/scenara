@@ -23,8 +23,8 @@ func TestSignInForm(t *testing.T) {
 	p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/authorize?"+q.Encode(), nil))
 	body, _ := io.ReadAll(rec.Body)
 	page := string(body)
-	if rec.Code != http.StatusOK || !strings.Contains(page, "ana@example.com") || !strings.Contains(page, "Ben Carter") {
-		t.Fatalf("form: status %d, test accounts missing", rec.Code)
+	if rec.Code != http.StatusOK || !strings.Contains(page, `name="email"`) {
+		t.Fatalf("form: status %d, no email field", rec.Code)
 	}
 	if strings.Contains(page, "st<ate") || !strings.Contains(page, "st&lt;ate") {
 		t.Error("request parameters are not escaped in the form")

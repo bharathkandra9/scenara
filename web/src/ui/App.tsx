@@ -13,6 +13,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RouteError } from "./pages/RouteError";
+import { returnTo, signInPath } from "./pages/signIn";
 import { SignInPage } from "./pages/SignInPage";
 import { errorMessage, useAsync } from "./useAsync";
 
@@ -68,7 +69,12 @@ export function App({ api, platform }: AppProps) {
       </main>
     );
   }
-  if (me.value.accounts && !me.value.user) return <SignInPage platform={platform} provider={me.value.signInProvider} />;
+  if (me.value.accounts && !me.value.user) return <SignInPage platform={platform} info={me.value.signIn} />;
+  if (platform.kind === "web" && location.pathname === signInPath) {
+    // Already signed in (another tab, or the back button): carry on.
+    location.replace(returnTo(location));
+    return <div className="boot"><Spinner size={22} label="Signing in" /></div>;
+  }
 
   return (
     <AppProvider api={api} platform={platform} me={me.value} showShortcuts={showShortcuts}>
