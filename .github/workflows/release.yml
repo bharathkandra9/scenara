@@ -1,0 +1,93 @@
+# Builds the desktop app for macOS, Windows and Linux when a version tag
+# (v0.2.0) is pushed, and attaches the installers to a draft GitHub
+# release. Review the draft, then publish it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
+      - name: The tag matches the app version
+        run: |
+          version=$(jq -r .version desktop/src-tauri/tauri.conf.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version in desktop/src-tauri/tauri.conf.json"
+            exit 1
+          fi
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --title "SCENARA $GITHUB_REF_NAME" --generate-notes
+
+  build:
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, label: macOS (Apple silicon) }
+          - { os: macos-latest, target: x86_64-apple-darwin, label: macOS (Intel) }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, label: Windows }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, label: Linux }
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    env:
+      # build-sidecar.mjs builds the Go sidecar for this target.
+      TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - name: System libraries for the webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        working-directory: desktop
+        run: |
+          node scripts/build-sidecar.mjs
+          pnpm exec tauri build --target ${{ matrix.target }}
+      - name: Attach the installers to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          dir=desktop/src-tauri/target/${{ matrix.target }}/release/bundle
+          files=("$dir"/dmg/*.dmg "$dir"/nsis/*.exe "$dir"/msi/*.msi "$dir"/deb/*.deb "$dir"/appimage/*.AppImage "$dir"/rpm/*.rpm)
+          if [ ${#files[@]} -eq 0 ]; then echo "No installers found in $dir"; exit 1; fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

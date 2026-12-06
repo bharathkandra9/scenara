@@ -14,6 +14,55 @@ teams. *From the first idea to the final frame.*
 - Technology architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Decisions: [docs/adr/](docs/adr/)
 
+## Get the desktop app
+
+SCENARA runs on your computer, with your work kept there: no account, no
+server and no internet connection needed. Installers for macOS, Windows and
+Linux are attached to each [release](https://github.com/bharathkandra9/scenara/releases).
+
+| System | File |
+|---|---|
+| macOS (Apple silicon or Intel) | `SCENARA_<version>_aarch64.dmg` or `SCENARA_<version>_x64.dmg` |
+| Windows 10 or 11 | `SCENARA_<version>_x64-setup.exe` (or the `.msi`) |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+
+The builds are not yet signed by Apple or Microsoft, so the first launch
+needs one extra step:
+
+- **macOS:** open the app once with right-click (or Control-click) > Open,
+  then Open. If macOS says the app is damaged, run
+  `xattr -dr com.apple.quarantine /Applications/SCENARA.app` and open it again.
+- **Windows:** if SmartScreen appears, choose More info > Run anyway.
+
+Your projects are stored in the app's data folder: `~/Library/Application
+Support/app.scenara.desktop` on macOS, `%APPDATA%\app.scenara.desktop` on
+Windows and `~/.local/share/app.scenara.desktop` on Linux. Back up that folder
+to keep a copy of everything, or export screenplays as Fountain files.
+
+### Building it yourself
+
+Needs Go, Node 24 with pnpm, and Rust (plus, on Linux, the webview libraries
+listed in `.github/workflows/release.yml`).
+
+```sh
+pnpm install
+pnpm --dir desktop build
+```
+
+The installers are written to `desktop/src-tauri/target/release/bundle/`.
+
+### Releasing
+
+Set the new version in `desktop/src-tauri/tauri.conf.json` and
+`desktop/src-tauri/Cargo.toml`, merge, then tag and push:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The release workflow builds every platform and attaches the installers to a
+draft release on GitHub. Check it, then publish it.
+
 ## Status
 
 Foundation stage. What exists:
@@ -39,13 +88,13 @@ Foundation stage. What exists:
 | `desktop/` | The Tauri 2 shell: starts the sidecar and hosts the frontend. |
 | `brand/` | The logo, its variants and the app icon source, with where each is used. |
 
-Signing in is optional (ADR 0006). On the web, "Start without an account"
-keeps work in the browser, and signing in later moves it into the account.
-The desktop works on its own, and can sign in to a server to sync chosen
-projects and share them.
+The desktop app is the way to use SCENARA today. It works entirely on its
+own; anyone who runs the hosted service themselves can also sync chosen
+projects with it, from Preferences > Sync with a server (ADR 0006). The
+hosted service and web app are complete but not deployed anywhere.
 
-Not started: signed release builds, deployment, and live presence (who else
-is in a document).
+Not started: code signing with Apple and Microsoft certificates, automatic
+updates, and live presence (who else is in a document).
 
 ## Running the app
 
@@ -80,7 +129,11 @@ test provider instead of Google. To use your own PostgreSQL, set
 `SCENARA_DEV_DATABASE_URL`. `docker compose down` stops the database;
 `docker compose down -v` also deletes its data.
 
-## Running the hosted service
+## Running the hosted service (optional)
+
+Only needed for the web app, or to sync desktop projects across computers
+and share them. The desktop app does not need it.
+
 
 ```sh
 SCENARA_SERVER_PUBLIC_URL=https://scenara.example.com \
