@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,16 +57,25 @@ func desktopLogin(q url.Values) (login *DesktopLogin, err error) {
 	return &DesktopLogin{RedirectURI: redirect, State: state, Challenge: challenge}, nil
 }
 
-// loopbackRedirect accepts only a loopback IP literal with a port and the
-// /callback path (RFC 8252 section 7.3). Host names such as localhost are
-// refused, because they can resolve elsewhere.
+// maxRedirectURI is longer than any loopback callback address, such as
+// http://[0000:0000:0000:0000:0000:0000:0000:0001]:65535/callback. It keeps
+// an anonymous request from storing an arbitrarily long one.
+const maxRedirectURI = 80
+
+// loopbackRedirect accepts only a loopback IP literal with a valid port and
+// the /callback path (RFC 8252 section 7.3). Host names such as localhost
+// are refused, because they can resolve elsewhere.
 func loopbackRedirect(raw string) bool {
+	if len(raw) > maxRedirectURI {
+		return false
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" || u.Path != "/callback" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return false
 	}
 	ip := net.ParseIP(u.Hostname())
-	return ip != nil && ip.IsLoopback() && u.Port() != ""
+	port, err := strconv.Atoi(u.Port())
+	return ip != nil && ip.IsLoopback() && err == nil && port >= 1 && port <= 65535
 }
 
 // toDesktop sends the browser back to the desktop app with query values.

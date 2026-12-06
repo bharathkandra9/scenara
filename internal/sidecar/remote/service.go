@@ -80,13 +80,26 @@ func New(cfg Config, logger *slog.Logger) (*Service, error) {
 	}
 	s := &Service{
 		cfg: cfg, logger: logger, store: st,
-		client: &http.Client{Transport: transport, Timeout: cfg.RequestTimeout},
+		client: &http.Client{
+			Transport: transport, Timeout: cfg.RequestTimeout,
+			// Never follow a redirect: Go would resend the session token and
+			// sign-in secrets to it, even from https down to http on the
+			// same host. The server answers these endpoints directly.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 	s.proxy = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite:   s.rewrite,
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie") // the webview must not collect the server's cookies
+			// The sidecar's own guard decides what the webview may read;
+			// the server's cross-origin headers do not apply here.
+			for name := range resp.Header {
+				if strings.HasPrefix(name, "Access-Control-") {
+					resp.Header.Del(name)
+				}
+			}
 			if resp.StatusCode == http.StatusUnauthorized {
 				s.sessionEnded()
 			}

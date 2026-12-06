@@ -188,12 +188,19 @@ export class DocumentSync {
   }
 
   private async sendPending(): Promise<void> {
+    let compacted = false; // once per round, so a log that stays full cannot loop
     while (this.pending.length > 0 && !this.destroyed) {
       const batch = this.pending.length;
       const merged = batch === 1 ? this.pending[0]! : Y.mergeUpdates(this.pending.slice(0, batch));
       try {
         await this.api.appendUpdate(this.documentId, merged);
       } catch (e) {
+        // The server's log for this document is full: compact it, which
+        // makes room, and send again straight away.
+        if (e instanceof ApiError && e.code === "compact_required" && !compacted) {
+          compacted = true;
+          if (await this.compact(true)) continue;
+        }
         this.options.onError?.(e);
         this.setStatus("retrying");
         this.scheduleRetry();
@@ -218,17 +225,22 @@ export class DocumentSync {
   /**
    * Replaces the log with a snapshot. It pulls first, so the snapshot holds
    * every update up to the seq it claims: updates sent after the pull get
-   * later seqs and are kept.
+   * later seqs and are kept. Routinely it waits until nothing is pending;
+   * when the server requires it (withPending), the snapshot also carries
+   * the unsent edits, which is harmless, as applying an update twice
+   * changes nothing. Returns whether it compacted.
    */
-  private async compact(): Promise<void> {
+  private async compact(withPending = false): Promise<boolean> {
     try {
       await this.pull();
-      if (this.pending.length > 0 || this.fetchedThrough === 0) return;
+      if ((!withPending && this.pending.length > 0) || this.fetchedThrough === 0) return false;
       await this.api.compact(this.documentId, this.fetchedThrough, Y.encodeStateAsUpdate(this.doc));
       this.sentSinceCompaction = 0;
+      return true;
     } catch (e) {
       // Compaction only saves space; a failure leaves the log intact.
       if (!(e instanceof ApiError && e.code === "conflict")) this.options.onError?.(e);
+      return false;
     }
   }
 

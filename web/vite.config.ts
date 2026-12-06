@@ -11,12 +11,31 @@ const devSidecarToken = process.env.SCENARA_DEV_SIDECAR_TOKEN;
 // sign-in to a local hosted service, as if served from one origin.
 const devServerUrl = process.env.SCENARA_DEV_SERVER_URL;
 
+interface ProxyRequest {
+  setHeader(name: string, value: string): void;
+}
+interface IncomingRequest {
+  headers: Record<string, string | string[] | undefined>;
+}
+
 function devProxy() {
   if (devServerUrl) {
     return { "/api": { target: devServerUrl, ws: true }, "/auth": { target: devServerUrl } };
   }
   if (devSidecarUrl) {
-    return { "/api": { target: devSidecarUrl, headers: { Authorization: `Bearer ${devSidecarToken}` } } };
+    return {
+      "/api": {
+        target: devSidecarUrl,
+        // The token goes only on the app's own requests. Browsers mark them
+        // same-origin; another site's page, or another program on this
+        // computer, gets no access to the sidecar through this proxy.
+        configure: (proxy: { on(event: "proxyReq", fn: (proxyReq: ProxyRequest, req: IncomingRequest) => void): void }) => {
+          proxy.on("proxyReq", (proxyReq, req) => {
+            if (req.headers["sec-fetch-site"] === "same-origin") proxyReq.setHeader("Authorization", `Bearer ${devSidecarToken}`);
+          });
+        },
+      },
+    };
   }
   return {};
 }

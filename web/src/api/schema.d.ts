@@ -582,7 +582,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ErrorCode: "invalid_request" | "invalid_screenplay" | "invalid_fountain" | "unsupported_format_version" | "unsupported_media_type" | "body_too_large" | "not_found" | "method_not_allowed" | "conflict" | "unauthorized" | "forbidden" | "internal_error";
+        ErrorCode: "invalid_request" | "invalid_screenplay" | "invalid_fountain" | "unsupported_format_version" | "unsupported_media_type" | "body_too_large" | "not_found" | "method_not_allowed" | "conflict" | "compact_required" | "unauthorized" | "forbidden" | "internal_error";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];

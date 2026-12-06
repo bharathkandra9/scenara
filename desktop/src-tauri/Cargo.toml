@@ -3,7 +3,7 @@ name = "scenara-desktop"
 version = "0.1.0"
 description = "SCENARA desktop shell"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 publish = false
 
 [build-dependencies]

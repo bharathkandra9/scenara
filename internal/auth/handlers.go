@@ -135,6 +135,15 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A session this browser already had ends: the new one replaces it,
+	// so signing in as someone else leaves nothing of the first account.
+	if old, err := r.Cookie(s.sessionCookieName()); err == nil && old.Value != "" {
+		if err := s.store.DeleteSession(ctx, hash(old.Value)); err != nil {
+			s.logger.ErrorContext(ctx, "delete the previous session", "error", err)
+			s.fail(w, r, ErrorUnavailable, login)
+			return
+		}
+	}
 	_, token, _, err := s.newSession(r, user.ID, s.cfg.SessionTTL)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "create session", "error", err)

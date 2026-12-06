@@ -100,10 +100,15 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// withBodyLimit caps how much of a request body a handler can read.
-func withBodyLimit(limit int64, next http.Handler) http.Handler {
+// withBodyLimit caps how much of a request body a handler can read, and
+// caps the routes anyone may call at anonymous when it is set.
+func withBodyLimit(limit, anonymous int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		if anonymous > 0 && anonymous < limit && AllowsAnonymous(r) {
+			r.Body = http.MaxBytesReader(w, r.Body, anonymous)
+		} else {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
 		next.ServeHTTP(w, r)
 	})
 }

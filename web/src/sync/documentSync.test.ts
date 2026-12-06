@@ -10,6 +10,8 @@ class FakeServer implements SyncApi {
   projections: { seqThrough: number; screenplay: Screenplay }[] = [];
   nextSeq = 1;
   failAppends = 0;
+  /** When set, appends fail with compact_required while the log holds this many updates. */
+  logLimit: number | undefined;
 
   async getSyncState(_id: string, after = 0): Promise<SyncState> {
     const useSnapshot = this.snapshot && after < this.snapshot.seqThrough;
@@ -25,6 +27,9 @@ class FakeServer implements SyncApi {
     if (this.failAppends > 0) {
       this.failAppends--;
       throw new ApiError(0, "network_error", "offline");
+    }
+    if (this.logLimit !== undefined && this.log.length >= this.logLimit) {
+      throw new ApiError(409, "compact_required", "update log full");
     }
     const seq = this.nextSeq++;
     this.log.push({ seq, data });
@@ -116,6 +121,20 @@ describe("DocumentSync", () => {
     expect(server.snapshot?.seqThrough).toBe(3);
     expect(server.log.map((u) => u.seq)).toEqual([4]);
     expect(await server.contents()).toBe("one two three four");
+  });
+
+  it("compacts and sends again when the server's log is full", async () => {
+    const server = new FakeServer();
+    server.logLimit = 2;
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    for (const word of ["one ", "two ", "three"]) {
+      type(sync, word);
+      await sync.flush();
+    }
+    expect(sync.hasPendingChanges).toBe(false);
+    expect(server.snapshot?.seqThrough).toBe(2);
+    expect(await server.contents()).toBe("one two three");
   });
 
   it("does not lose another client's update when compacting", async () => {

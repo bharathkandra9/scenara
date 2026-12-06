@@ -52,14 +52,14 @@ func (a *api) watchDocument(w http.ResponseWriter, r *http.Request) error {
 	sub := a.live.hub.Subscribe(documentID)
 	defer sub.Close()
 
-	status, reason := a.serveLive(conn.CloseRead(r.Context()), conn, sub, documentID)
+	status, reason := a.serveLive(conn.CloseRead(r.Context()), r, conn, sub, documentID)
 	if err := conn.Close(status, reason); err != nil {
 		a.logger.DebugContext(r.Context(), "close websocket", "error", err)
 	}
 	return nil
 }
 
-func (a *api) serveLive(ctx context.Context, conn *websocket.Conn, sub *live.Subscription, documentID string) (websocket.StatusCode, string) {
+func (a *api) serveLive(ctx context.Context, r *http.Request, conn *websocket.Conn, sub *live.Subscription, documentID string) (websocket.StatusCode, string) {
 	ping := time.NewTicker(a.live.pingInterval)
 	defer ping.Stop()
 	renew := time.NewTimer(a.live.maxDuration)
@@ -87,7 +87,11 @@ func (a *api) serveLive(ctx context.Context, conn *websocket.Conn, sub *live.Sub
 				return websocket.StatusGoingAway, ""
 			}
 		case <-ping.C:
-			// Access can be revoked while connected: check it again.
+			// The session and access can both end while connected: check
+			// them again.
+			if a.live.stillSignedIn != nil && !a.live.stillSignedIn(r.WithContext(ctx)) {
+				return websocket.StatusPolicyViolation, "signed out"
+			}
 			if err := a.workspace.WatchDocument(ctx, documentID); err != nil {
 				return websocket.StatusPolicyViolation, "access ended"
 			}

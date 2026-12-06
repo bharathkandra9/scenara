@@ -297,6 +297,15 @@ func (s *Store) AppendUpdate(ctx context.Context, documentID string, data []byte
 	return seq, err
 }
 
+// UpdateLogBytes implements workspace.Store.
+func (s *Store) UpdateLogBytes(ctx context.Context, documentID string) (int64, error) {
+	n, err := s.q.UpdateLogBytes(ctx, documentID)
+	if err != nil {
+		return 0, fmt.Errorf("update log size: %w", err)
+	}
+	return n, nil
+}
+
 // latestSeq is the newest seq a document has seen: its newest update, or
 // its snapshot's when compaction has removed every update.
 func latestSeq(ctx context.Context, q *sqlcgen.Queries, documentID string) (int64, *sqlcgen.DocumentSnapshot, error) {

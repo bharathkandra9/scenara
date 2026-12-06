@@ -133,14 +133,24 @@ const DatabaseFile = "scenara.db"
 
 func openStore(ctx context.Context, cfg Config) (*sqlite.Store, error) {
 	// Owner-only: the database holds the user's unpublished work.
+	// MkdirAll sets the mode only when it creates the directory, so a
+	// directory made earlier by something else is made owner-only here.
+	// (On Windows the folder is already private to the user's profile.)
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	store, err := sqlite.Open(ctx, sqlite.Options{
-		Path: filepath.Join(cfg.DataDir, DatabaseFile), BusyTimeout: cfg.DBBusyTimeout,
-	})
+	if err := os.Chmod(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("restrict data directory: %w", err)
+	}
+	path := filepath.Join(cfg.DataDir, DatabaseFile)
+	store, err := sqlite.Open(ctx, sqlite.Options{Path: path, BusyTimeout: cfg.DBBusyTimeout})
 	if err != nil {
 		return nil, fmt.Errorf("open workspace database: %w", err)
+	}
+	// SQLite creates its journal files with the database's mode.
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = store.Close() // already failing; the chmod error is the one to report
+		return nil, fmt.Errorf("restrict workspace database: %w", err)
 	}
 	return store, nil
 }

@@ -127,7 +127,9 @@ impl Sidecar {
         let line = match receiver.recv_timeout(options.startup_timeout) {
             Ok(Ok(line)) if !line.trim().is_empty() => line,
             Ok(Ok(_)) => {
-                return Err(sidecar.fail(Error::NoHandshake("it exited without a handshake".into())));
+                return Err(
+                    sidecar.fail(Error::NoHandshake("it exited without a handshake".into()))
+                );
             }
             Ok(Err(e)) => return Err(sidecar.fail(Error::NoHandshake(e.to_string()))),
             Err(_) => {

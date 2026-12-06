@@ -82,26 +82,43 @@ func TestGoogleIsRecognised(t *testing.T) {
 
 func TestLoadConfigRejects(t *testing.T) {
 	for name, edit := range map[string]func(map[string]string){
-		"no public URL":       func(e map[string]string) { delete(e, EnvPublicURL) },
-		"public URL path":     func(e map[string]string) { e[EnvPublicURL] = "https://scenara.example/app" },
-		"public URL scheme":   func(e map[string]string) { e[EnvPublicURL] = "ftp://scenara.example" },
-		"no database":         func(e map[string]string) { delete(e, EnvDatabaseURL) },
-		"one connection":      func(e map[string]string) { e[EnvDatabaseMaxConns] = "1" },
-		"no issuer":           func(e map[string]string) { delete(e, EnvOIDCIssuer) },
-		"no client":           func(e map[string]string) { delete(e, EnvOIDCClientID) },
-		"no secret":           func(e map[string]string) { delete(e, EnvOIDCClientSecret) },
-		"missing secret file": func(e map[string]string) { delete(e, EnvOIDCClientSecret); e[EnvOIDCClientSecretFile] = "/nope/secret" },
-		"no email scope":      func(e map[string]string) { e[EnvOIDCScopes] = "openid profile" },
-		"relative web dir":    func(e map[string]string) { e[EnvWebDir] = "web/dist" },
-		"bad duration":        func(e map[string]string) { e[EnvSessionTTL] = "a week" },
-		"zero duration":       func(e map[string]string) { e[EnvLiveMaxDuration] = "0s" },
-		"bad email domain":    func(e map[string]string) { e[EnvAllowedEmailDomains] = "example.com, not a domain" },
-		"long provider name":  func(e map[string]string) { e[EnvOIDCProviderName] = strings.Repeat("x", 41) },
+		"no public URL":               func(e map[string]string) { delete(e, EnvPublicURL) },
+		"public URL path":             func(e map[string]string) { e[EnvPublicURL] = "https://scenara.example/app" },
+		"public URL scheme":           func(e map[string]string) { e[EnvPublicURL] = "ftp://scenara.example" },
+		"no database":                 func(e map[string]string) { delete(e, EnvDatabaseURL) },
+		"one connection":              func(e map[string]string) { e[EnvDatabaseMaxConns] = "1" },
+		"no issuer":                   func(e map[string]string) { delete(e, EnvOIDCIssuer) },
+		"no client":                   func(e map[string]string) { delete(e, EnvOIDCClientID) },
+		"no secret":                   func(e map[string]string) { delete(e, EnvOIDCClientSecret) },
+		"missing secret file":         func(e map[string]string) { delete(e, EnvOIDCClientSecret); e[EnvOIDCClientSecretFile] = "/nope/secret" },
+		"no email scope":              func(e map[string]string) { e[EnvOIDCScopes] = "openid profile" },
+		"relative web dir":            func(e map[string]string) { e[EnvWebDir] = "web/dist" },
+		"bad duration":                func(e map[string]string) { e[EnvSessionTTL] = "a week" },
+		"zero duration":               func(e map[string]string) { e[EnvLiveMaxDuration] = "0s" },
+		"bad email domain":            func(e map[string]string) { e[EnvAllowedEmailDomains] = "example.com, not a domain" },
+		"long provider name":          func(e map[string]string) { e[EnvOIDCProviderName] = strings.Repeat("x", 41) },
+		"plain http on a public host": func(e map[string]string) { e[EnvPublicURL] = "http://scenara.example" },
+		"update over the body limit":  func(e map[string]string) { e[EnvMaxUpdateBytes] = "32000000" },
+		"zero log limit":              func(e map[string]string) { e[EnvMaxLogBytes] = "0" },
+		"domains without verified email": func(e map[string]string) {
+			e[EnvAllowedEmailDomains] = "example.com"
+			e[EnvRequireVerifiedEmail] = "false"
+		},
 	} {
 		env := validEnv()
 		edit(env)
 		if _, err := load(env); !errors.Is(err, ErrInvalidConfig) {
 			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestPlainHTTPOnlyForThisComputer(t *testing.T) {
+	for _, u := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"} {
+		env := validEnv()
+		env[EnvPublicURL] = u
+		if _, err := load(env); err != nil {
+			t.Errorf("%s: %v", u, err)
 		}
 	}
 }

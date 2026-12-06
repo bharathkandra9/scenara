@@ -59,6 +59,10 @@ SELECT seq, data FROM document_updates
 WHERE document_id = $1 AND seq > $2
 ORDER BY seq;
 
+-- name: UpdateLogBytes :one
+SELECT COALESCE(SUM(octet_length(data)), 0)::bigint AS bytes
+FROM document_updates WHERE document_id = $1;
+
 -- name: LatestSeq :one
 SELECT COALESCE(MAX(seq), 0)::bigint AS latest
 FROM document_updates WHERE document_id = $1;

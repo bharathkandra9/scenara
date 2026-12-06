@@ -1,7 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window. App commands (sidecar connection, open and save file) need no plugin permissions: the file dialogs run in Rust, so the webview never names a path.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "The main window. It calls only the app's own commands (sidecar connection, open and save file), which need no core or plugin permissions: the file dialogs run in Rust, so the webview never names a path.",
+  "windows": [
+    "main"
+  ],
+  "permissions": []
 }

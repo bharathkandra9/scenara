@@ -37,6 +37,7 @@ func Run(t *testing.T, h Harness) {
 		{"SyncFromScratchAndIncrementally", testSync},
 		{"UpdatesAreKeptPerDocument", testUpdatesPerDocument},
 		{"Compaction", testCompaction},
+		{"UpdateLimits", testUpdateLimits},
 		{"Projection", testProjection},
 		{"ConcurrentWritersQueue", testConcurrentWriters},
 	}
@@ -56,6 +57,7 @@ type fixture struct {
 	svc   *workspace.Service
 	ctx   context.Context
 	now   time.Time
+	opts  workspace.Options
 }
 
 func newFixture(t *testing.T, h Harness) *fixture {
@@ -68,6 +70,7 @@ func newFixture(t *testing.T, h Harness) *fixture {
 		opts.Members = members
 		actor = workspace.UserActor(newUser("writer@example.com", "Writer"))
 	}
+	f.opts = opts
 	f.svc = workspace.NewService(f.store, opts)
 	f.ctx = workspace.WithActor(t.Context(), actor)
 	return f
@@ -239,6 +242,29 @@ func testUpdatesPerDocument(t *testing.T, f *fixture) {
 	if err != nil || len(state.Updates) != 1 || string(state.Updates[0].Data) != "a1" {
 		t.Errorf("document a: %+v, %v", state, err)
 	}
+}
+
+func testUpdateLimits(t *testing.T, f *fixture) {
+	_, d := f.document(t)
+	opts := f.opts
+	opts.MaxUpdateBytes, opts.MaxLogBytes = 4, 10
+	f.svc = workspace.NewService(f.store, opts)
+
+	if _, err := f.svc.AppendUpdate(f.ctx, d.ID, []byte("12345")); !errors.Is(err, workspace.ErrTooLarge) {
+		t.Errorf("update over the limit: %v", err)
+	}
+	seqs := f.append(t, d.ID, "1234", "1234") // 8 of 10 bytes
+	if _, err := f.svc.AppendUpdate(f.ctx, d.ID, []byte("123")); !errors.Is(err, workspace.ErrLogFull) {
+		t.Errorf("log over the limit: %v", err)
+	}
+	if size, err := f.store.UpdateLogBytes(f.ctx, d.ID); err != nil || size != 8 {
+		t.Errorf("log size = %d, %v; want 8", size, err)
+	}
+	// Compacting empties the log, which makes room again.
+	if err := f.svc.Compact(f.ctx, d.ID, seqs[1], []byte("state")); err != nil {
+		t.Fatal(err)
+	}
+	f.append(t, d.ID, "123")
 }
 
 func testCompaction(t *testing.T, f *fixture) {

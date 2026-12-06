@@ -56,6 +56,10 @@ func workspaceError(err error) error {
 		return &apiError{status: http.StatusNotFound, code: codeNotFound, message: "not found", cause: err}
 	case errors.Is(err, workspace.ErrInvalid):
 		return badRequest(codeInvalidRequest, err.Error(), err)
+	case errors.Is(err, workspace.ErrTooLarge):
+		return &apiError{status: http.StatusRequestEntityTooLarge, code: codeBodyTooLarge, message: err.Error(), cause: err}
+	case errors.Is(err, workspace.ErrLogFull):
+		return &apiError{status: http.StatusConflict, code: codeCompactRequired, message: err.Error(), cause: err}
 	case errors.Is(err, workspace.ErrStale):
 		return &apiError{status: http.StatusConflict, code: codeConflict, message: err.Error(), cause: err}
 	case errors.Is(err, workspace.ErrUnauthenticated):
@@ -216,7 +220,11 @@ func (a *api) appendUpdate(w http.ResponseWriter, r *http.Request) error {
 			message: "Content-Type must be application/octet-stream", cause: err,
 		}
 	}
-	data, err := io.ReadAll(r.Body)
+	body := r.Body
+	if limit := a.workspace.MaxUpdateBytes(); limit > 0 {
+		body = http.MaxBytesReader(w, body, limit)
+	}
+	data, err := io.ReadAll(body)
 	if err != nil {
 		return decodeError(err)
 	}

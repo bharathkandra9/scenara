@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,10 @@ const (
 	EnvSessionCleanupInterval = "SCENARA_SERVER_SESSION_CLEANUP_INTERVAL"
 	EnvWebDir                 = "SCENARA_SERVER_WEB_DIR"
 	EnvMaxBodyBytes           = "SCENARA_SERVER_MAX_BODY_BYTES"
+	EnvMaxAnonymousBodyBytes  = "SCENARA_SERVER_MAX_ANONYMOUS_BODY_BYTES"
+	EnvMaxUpdateBytes         = "SCENARA_SERVER_MAX_UPDATE_BYTES"
+	EnvMaxLogBytes            = "SCENARA_SERVER_MAX_LOG_BYTES"
+	EnvMaxHeaderBytes         = "SCENARA_SERVER_MAX_HEADER_BYTES"
 	EnvReadHeaderTimeout      = "SCENARA_SERVER_READ_HEADER_TIMEOUT"
 	EnvReadTimeout            = "SCENARA_SERVER_READ_TIMEOUT"
 	EnvWriteTimeout           = "SCENARA_SERVER_WRITE_TIMEOUT"
@@ -85,7 +90,15 @@ type Config struct {
 	// empty, only the API and sign-in are served.
 	WebDir string
 
-	MaxBodyBytes      int64
+	MaxBodyBytes int64
+	// MaxAnonymousBodyBytes caps bodies on the routes that need no
+	// sign-in, which anyone can call.
+	MaxAnonymousBodyBytes int64
+	// MaxUpdateBytes caps one document update, and MaxLogBytes a
+	// document's uncompacted update log.
+	MaxUpdateBytes    int64
+	MaxLogBytes       int64
+	MaxHeaderBytes    int
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -124,6 +137,10 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		SessionCleanupInterval: r.Duration(EnvSessionCleanupInterval, time.Hour),
 		WebDir:                 r.Str(EnvWebDir, ""),
 		MaxBodyBytes:           r.Int64(EnvMaxBodyBytes, 16<<20),
+		MaxAnonymousBodyBytes:  r.Int64(EnvMaxAnonymousBodyBytes, 2<<20),
+		MaxUpdateBytes:         r.Int64(EnvMaxUpdateBytes, 4<<20),
+		MaxLogBytes:            r.Int64(EnvMaxLogBytes, 64<<20),
+		MaxHeaderBytes:         int(r.Int64(EnvMaxHeaderBytes, 16<<10)),
 		ReadHeaderTimeout:      r.Duration(EnvReadHeaderTimeout, 5*time.Second),
 		ReadTimeout:            r.Duration(EnvReadTimeout, 30*time.Second),
 		WriteTimeout:           r.Duration(EnvWriteTimeout, 60*time.Second),
@@ -160,6 +177,12 @@ func publicURL(r *envconfig.Reader, raw string) *url.URL {
 		return nil
 	}
 	u.Host = strings.ToLower(u.Host)
+	// Over plain http, cookies cannot be marked Secure, so it is only for a
+	// server on this computer.
+	if ip := net.ParseIP(u.Hostname()); u.Scheme == "http" && u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		r.Fail(fmt.Errorf("%s %q must use https unless the host is localhost or a loopback address", EnvPublicURL, raw))
+		return nil
+	}
 	return u
 }
 
@@ -215,8 +238,21 @@ func (c *Config) validate() error {
 	if c.WebDir != "" && !filepath.IsAbs(c.WebDir) {
 		errs = append(errs, fmt.Errorf("%s %q must be an absolute path", EnvWebDir, c.WebDir))
 	}
-	if c.MaxBodyBytes < 1 {
-		errs = append(errs, fmt.Errorf("%s must be at least 1", EnvMaxBodyBytes))
+	for name, n := range map[string]int64{
+		EnvMaxBodyBytes: c.MaxBodyBytes, EnvMaxAnonymousBodyBytes: c.MaxAnonymousBodyBytes,
+		EnvMaxUpdateBytes: c.MaxUpdateBytes, EnvMaxLogBytes: c.MaxLogBytes, EnvMaxHeaderBytes: int64(c.MaxHeaderBytes),
+	} {
+		if n < 1 {
+			errs = append(errs, fmt.Errorf("%s must be at least 1", name))
+		}
+	}
+	if c.MaxUpdateBytes > c.MaxBodyBytes || c.MaxUpdateBytes > c.MaxLogBytes {
+		errs = append(errs, fmt.Errorf("%s must not exceed %s or %s", EnvMaxUpdateBytes, EnvMaxBodyBytes, EnvMaxLogBytes))
+	}
+	// Membership is granted by email, so a domain restriction only holds
+	// if the provider vouches for the address.
+	if len(c.AllowedEmailDomains) > 0 && !c.RequireVerifiedEmail && !c.Google() {
+		errs = append(errs, fmt.Errorf("%s needs %s=true with this identity provider", EnvAllowedEmailDomains, EnvRequireVerifiedEmail))
 	}
 	for name, d := range map[string]time.Duration{
 		EnvOIDCTimeout: c.OIDCTimeout, EnvSessionTTL: c.SessionTTL, EnvDesktopSessionTTL: c.DesktopSessionTTL, EnvLoginTTL: c.LoginTTL,
