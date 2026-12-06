@@ -13,3 +13,23 @@ desktop/src-tauri/binaries/
 # Local secrets for development (web/scripts/dev-with-server.mjs)
 .env.local
 .env.*.local
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+# AI assistant configuration, kept per developer
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs and test output
+*.log
+coverage/
