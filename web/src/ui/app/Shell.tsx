@@ -165,6 +165,10 @@ function SyncCard() {
   }
   if (mode !== "desktop" || !desktop?.account || desktop.signedIn) return null;
   const paused = desktop.account.account !== null; // signed in before
+  // The desktop is complete on its own. Sync is offered up front only when
+  // a server is configured or was used before; otherwise it waits in
+  // Preferences, for people who run their own server.
+  if (!paused && !desktop.account.defaultServer) return null;
   return (
     <>
       <div className="sync-card">
@@ -183,6 +187,7 @@ function SyncCard() {
 function AccountMenu() {
   const { me, accounts, mode, desktop, platform, showShortcuts } = useApp();
   const toast = useToast();
+  const [syncing, setSyncing] = useState(false);
   const [theme, setTheme] = useTheme();
   const user = accounts ? me.user : desktop?.signedIn ? desktop.account?.account?.user ?? null : null;
   const server = desktop?.signedIn ? desktop.account?.account?.server : undefined;
@@ -212,6 +217,7 @@ function AccountMenu() {
   };
 
   return (
+    <>
     <Menu trigger={trigger} align="start" side="top" label="Account and preferences">
       {server && (
         <>
@@ -235,7 +241,15 @@ function AccountMenu() {
           <MenuItem icon={LogOut} onSelect={() => void signOutOfSync()}>Sign out of sync</MenuItem>
         </>
       )}
+      {mode === "desktop" && desktop?.account && !desktop.signedIn && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={Cloud} onSelect={() => setSyncing(true)}>Sync with a server…</MenuItem>
+        </>
+      )}
     </Menu>
+    {mode === "desktop" && <SyncSignInDialog open={syncing} onOpenChange={setSyncing} />}
+    </>
   );
 }
 
