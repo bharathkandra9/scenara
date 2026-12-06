@@ -26,7 +26,7 @@ export function documentPath(projectId: string, documentId: string) {
 
 export function ProjectPage() {
   const { projectId = "" } = useParams();
-  const { api } = useApp();
+  const { api, accounts, desktop } = useApp();
   const [data, reload] = useAsync(
     async () => {
       const [project, documents] = await Promise.all([api.getProject(projectId), api.listDocuments(projectId)]);
@@ -36,7 +36,7 @@ export function ProjectPage() {
   );
 
   if (data.status === "failed" && isNotFound(data.error)) {
-    return <NotFoundPage title="Project not found" message="It may have been deleted, or you no longer have access to it." />;
+    return <NotFoundPage title="Project not found" message={accounts || desktop?.signedIn ? "It may have been deleted, or you no longer have access to it." : "It may have been deleted."} />;
   }
   return (
     <>
@@ -230,7 +230,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                 </div>
               </div>
             </div>
-            {canWrite && (
+            {canWrite && documents.length > 0 && (
               <div className="page-header-actions">
                 <Button icon={Upload} busy={importing} onClick={() => void importFountain()}>Import Fountain</Button>
                 <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>New screenplay</Button>
@@ -277,7 +277,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                           <td>
                             <Link to={documentPath(project.id, d.id)} className="doc-link">
                               <span className="doc-icon"><FileText size={15} aria-hidden /></span>
-                              <span>{d.title}</span>
+                              <span className="doc-title">{d.title}</span>
                             </Link>
                           </td>
                           <td className="col-date" title={fullTime(d.updatedAt)}>{relativeTime(d.updatedAt)}</td>

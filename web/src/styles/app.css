@@ -8,7 +8,9 @@
   background: var(--bg-sidebar); border-right: 1px solid var(--border);
 }
 .sidebar-header { display: flex; align-items: center; gap: var(--space-2); height: var(--topbar-height); padding: 0 var(--space-3) 0 var(--space-4); }
-.brand { display: flex; align-items: center; flex: 1; min-width: 0; color: var(--fg); padding-left: var(--space-1); }
+.brand { display: flex; align-items: center; flex: 1; min-width: 0; color: var(--fg); padding: var(--space-1) 0; }
+/* The mark's artwork starts 10/96 of its height in from the edge; this lines it up with the nav icons. */
+.sidebar .brand .logo { margin-left: -2.5px; }
 .logo { display: block; flex: none; }
 .sidebar-section { padding: var(--space-2) var(--space-2); display: grid; gap: 1px; }
 .sidebar-heading {
@@ -63,7 +65,7 @@
 .page-title-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .page-title-row h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.toolbar .search { width: min(20rem, 100%); }
+.toolbar .search { flex: 1 1 14rem; max-width: 20rem; }
 .toolbar-spacer { flex: 1; }
 .result-count { font-size: var(--text-sm); color: var(--fg-subtle); }
 
@@ -99,7 +101,8 @@
 .table tbody tr:hover { background: var(--bg-hover); }
 .table .col-actions { width: 3rem; text-align: right; }
 .table .col-date { width: 12rem; color: var(--fg-muted); white-space: nowrap; }
-.doc-link { display: flex; align-items: center; gap: var(--space-3); font-weight: var(--weight-medium); }
+.doc-link { display: flex; align-items: center; gap: var(--space-3); font-weight: var(--weight-medium); min-width: 0; }
+.table td:has(> .doc-link) { max-width: 0; } /* lets long titles shorten instead of widening the table */
 .doc-link:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .doc-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); background: var(--bg-subtle); border: 1px solid var(--border); color: var(--fg-muted); flex: none; }
 
@@ -161,6 +164,7 @@
 .editor-bar-start, .editor-bar-end { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .editor-bar-end { justify-content: flex-end; font-size: var(--text-sm); color: var(--fg-subtle); }
 .editor-bar .divider { width: 1px; height: 1.25rem; background: var(--border); margin: 0 var(--space-1); }
+.desk > * { zoom: var(--page-zoom, 1); }
 .desk { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-8) var(--space-6) var(--space-12); scroll-padding-top: var(--space-8); }
 .status-bar {
   display: flex; align-items: center; gap: var(--space-4); flex: none; height: 1.875rem; padding: 0 var(--space-4);
@@ -196,7 +200,7 @@
   font-family: var(--font-script); font-size: 12pt; line-height: 1;
   background: var(--paper); color: var(--paper-fg); box-shadow: var(--paper-shadow); border-radius: 2px;
 }
-.paper { margin: 0 auto; padding: 1in 1in 1in 1.5in; min-height: 11in; }
+.paper { width: calc(var(--text-width, 60ch) + 2.5in); margin: 0 auto; padding: 1in 1in 1in 1.5in; min-height: 11in; }
 .paper[data-editable] { cursor: text; }
 .sp-editor { outline: none; white-space: pre-wrap; caret-color: var(--accent); }
 .sp-editor:focus-visible { box-shadow: none; }
@@ -226,7 +230,25 @@
   .shell[data-sidebar="mobile-open"] .sidebar { visibility: visible; position: fixed; z-index: var(--z-overlay); inset: 0 auto 0 0; width: var(--sidebar-width); box-shadow: var(--shadow-lg); }
   .page-content { padding: var(--space-6) var(--space-4) var(--space-10); }
   .scenes { display: none; }
+  .sidebar-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-overlay) - 1); background: rgb(0 0 0 / 0.4); animation: fade-in var(--duration) var(--ease); }
+  .desk { padding: var(--space-4) var(--space-3) var(--space-8); }
 }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* Phones: keep the top bar to what fits, and the lists to what matters. */
+@media (max-width: 640px) {
+  .breadcrumbs li:not(:last-child), .breadcrumbs li:last-child .sep { display: none; }
+  .paper { width: calc(var(--text-width, 60ch) + 0.5in); padding: 0.4in 0.25in; min-height: 0; }
+  .editor-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .editor-bar-end { display: none; }
+  .editor-bar .select-trigger { max-width: 100%; min-width: 0; }
+  .editor-bar .select-trigger > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .label-wide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .wide-only { display: none !important; }
+  .table .col-date { display: none; }
+  .toolbar .search { max-width: none; flex-basis: 100%; }
+}
+.doc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* On the sign-in page the notice body reads as ordinary text; the title carries the tone. */
 .auth-card .callout > div { color: var(--fg-muted); }
 .auth-card .callout-info .callout-title { color: var(--accent-fg); }
