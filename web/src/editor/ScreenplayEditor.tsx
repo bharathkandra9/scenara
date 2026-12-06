@@ -1,6 +1,6 @@
 import Collaboration from "@tiptap/extension-collaboration";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { useEffect, useImperativeHandle, useMemo, type MouseEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, type CSSProperties, type MouseEvent, type Ref } from "react";
 import type * as Y from "yjs";
 import type { Element, ElementType, Rules } from "../engine";
 export { elementLabels } from "./labels";
@@ -104,7 +104,7 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
   };
 
   return (
-    <div className="paper" data-editable={editable || undefined} style={{ width: `calc(${rules.page.width}ch + 2.5in)` }} onMouseDown={onPaperMouseDown}>
+    <div className="paper" data-editable={editable || undefined} style={{ "--text-width": `${rules.page.width}ch` } as CSSProperties} onMouseDown={onPaperMouseDown}>
       <style>{css}</style>
       <EditorContent editor={editor} />
     </div>

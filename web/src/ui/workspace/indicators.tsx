@@ -8,7 +8,7 @@ export function SaveState({ status, readOnly }: { status: SyncStatus; readOnly: 
   if (readOnly) {
     return (
       <Tip label="You can read this screenplay but not change it">
-        <span className="save-state"><Eye size={15} aria-hidden />View only</span>
+        <span className="save-state"><Eye size={15} aria-hidden /><span className="label-wide">View only</span></span>
       </Tip>
     );
   }
@@ -20,7 +20,7 @@ export function SaveState({ status, readOnly }: { status: SyncStatus; readOnly: 
   }[status];
   return (
     <Tip label={content.hint}>
-      <span className={content.cls} role="status" aria-live="polite">{content.icon}{content.label}</span>
+      <span className={content.cls} role="status" aria-live="polite">{content.icon}<span className="label-wide">{content.label}</span></span>
     </Tip>
   );
 }
@@ -32,7 +32,7 @@ export function LiveState({ connected }: { connected: boolean }) {
       <span>
         <Badge tone={connected ? "success" : "warning"}>
           {connected ? <span className="dot pulse" /> : <Radio size={12} aria-hidden />}
-          {connected ? "Live" : "Connecting"}
+          <span className="label-wide">{connected ? "Live" : "Connecting"}</span>
         </Badge>
       </span>
     </Tip>

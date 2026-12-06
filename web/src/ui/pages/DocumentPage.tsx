@@ -1,6 +1,6 @@
 import { Download, Ellipsis, FileText, Keyboard, ListTree, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { DocumentMeta, Project, Role } from "../../api/client";
 import { currentFormatVersion, elementTypes, loadRules, paginate, type Element, type ElementType } from "../../engine";
@@ -119,10 +119,11 @@ function useDocumentSession(projectId: string, documentId: string): SessionState
 
 export function DocumentPage() {
   const { projectId = "", documentId = "" } = useParams();
+  const { accounts, desktop } = useApp();
   const { session, status, syncError, remoteStatus, retry: reload } = useDocumentSession(projectId, documentId);
 
   if (session.status === "failed" && isNotFound(session.error)) {
-    return <NotFoundPage title="Screenplay not found" message="It may have been deleted, or you no longer have access to it." />;
+    return <NotFoundPage title="Screenplay not found" message={accounts || desktop?.signedIn ? "It may have been deleted, or you no longer have access to it." : "It may have been deleted."} />;
   }
   if (session.status !== "ready") {
     return (
@@ -141,6 +142,34 @@ export function DocumentPage() {
     );
   }
   return <Workspace key={session.value.meta.id} session={session.value} status={status} syncError={syncError} remoteStatus={remoteStatus} />;
+}
+
+/**
+ * Scales the page down to fit a narrow desk, as on a phone. CSS zoom keeps
+ * the layout exact (laid out at full size, then drawn smaller), so line
+ * breaks and pagination stay the same as on a wide screen. On phones the
+ * writing page drops its outer margins (CSS), so the text itself is what
+ * has to fit, and stays readable.
+ */
+function useFitPage(deskRef: RefObject<HTMLDivElement | null>, mode: string) {
+  useEffect(() => {
+    const desk = deskRef.current;
+    if (!desk) return;
+    const fit = () => {
+      const page = [...desk.querySelectorAll<HTMLElement>(".paper, .page")].find((el) => el.offsetParent !== null);
+      if (!page) return;
+      const current = parseFloat(desk.style.getPropertyValue("--page-zoom")) || 1;
+      const natural = page.getBoundingClientRect().width / current;
+      const style = getComputedStyle(desk);
+      const room = desk.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const zoom = natural > 0 ? Math.min(1, room / natural) : 1;
+      desk.style.setProperty("--page-zoom", zoom.toFixed(3));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(desk);
+    return () => observer.disconnect();
+  }, [deskRef, mode]);
 }
 
 function initialScenesOpen(): boolean {
@@ -165,10 +194,12 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const { sync, readOnly, project } = session;
   const rules = useMemo(() => loadRules(currentFormatVersion), []);
   const editorRef = useRef<EditorHandle>(null);
+  const deskRef = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<"write" | "pages">("write");
+  useFitPage(deskRef, mode);
   const projectionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [meta, setMeta] = useState(session.meta);
-  const [mode, setMode] = useState<"write" | "pages">("write");
   const [elements, setElements] = useState<Element[]>([]);
   const [type, setType] = useState<ElementType>("action");
   const [scenesOpen, setScenesOpen] = useState(initialScenesOpen);
@@ -259,8 +290,8 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
       <Topbar crumbs={[{ label: "All projects", to: "/" }, { label: project.title, to: projectPath }, { label: meta.title }]}>
         <SaveState status={status} readOnly={readOnly} />
         {liveUrl && <LiveState connected={connected} />}
-        {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}>Share</Button>}
-        <Button icon={Download} busy={exporting} onClick={() => void exportFountain()}>Export</Button>
+        {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}><span className="label-wide">Share</span></Button>}
+        <Button icon={Download} busy={exporting} onClick={() => void exportFountain()}><span className="label-wide">Export</span></Button>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
           <MenuItem icon={Download} onSelect={() => void exportFountain()}>Export as Fountain</MenuItem>
@@ -309,9 +340,9 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
               <ToggleGroup.Item value="write"><Pencil size={13} aria-hidden />Write</ToggleGroup.Item>
               <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
             </ToggleGroup.Root>
-            <div className="editor-bar-end">{plural(pages.length, "page")}</div>
+            <div className="editor-bar-end" />
           </div>
-          <div className="desk">
+          <div className="desk" ref={deskRef}>
             <div hidden={mode !== "write"}>
               <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} />
             </div>
@@ -321,10 +352,10 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             <span>{plural(scenes.length, "scene")}</span>
             <span>{plural(pages.length, "page")}</span>
             <span>{plural(words, "word")}</span>
-            <span title="Estimated at a minute a page">Runtime {runtimeLabel(pages.length)}</span>
+            <span className="wide-only" title="Estimated at a minute a page">Runtime {runtimeLabel(pages.length)}</span>
             <span className="spacer" />
-            {mode === "write" && !readOnly && <span>{elementLabels[type]}</span>}
-            <span>Format v{rules.version}</span>
+            {mode === "write" && !readOnly && <span className="wide-only">{elementLabels[type]}</span>}
+            <span className="wide-only">Format v{rules.version}</span>
           </footer>
         </div>
       </div>

@@ -35,22 +35,24 @@ function initialSidebar(): SidebarState {
 }
 
 /** Remembers whether the sidebar is shown, and lets the top bar toggle it. */
-function useSidebar(): [SidebarState, () => void] {
+function useSidebar(): [SidebarState, () => void, () => void] {
   const [state, setState] = useState(initialSidebar);
   const toggle = useCallback(() =>
     setState((s) => {
-      const narrow = () => matchMedia(narrowQuery).matches;
-      const next: SidebarState = narrow() ? (s === "mobile-open" ? "closed" : "mobile-open") : s === "open" ? "closed" : "open";
-      if (next !== "mobile-open") {
-        try {
-          localStorage.setItem(sidebarKey, next);
-        } catch {
-          // Not remembered; still toggled.
-        }
+      // On a narrow screen the sidebar opens over the page and closing it
+      // returns to the saved wide-screen choice, which it leaves alone.
+      if (matchMedia(narrowQuery).matches) return s === "mobile-open" ? initialSidebar() : "mobile-open";
+      const next: SidebarState = s === "open" ? "closed" : "open";
+      try {
+        localStorage.setItem(sidebarKey, next);
+      } catch {
+        // Not remembered; still toggled.
       }
       return next;
     }), []);
-  return [state, toggle];
+  // Back on a wide screen, an open overlay gives way to the saved choice.
+  const settle = useCallback(() => setState((s) => (s === "mobile-open" ? initialSidebar() : s)), []);
+  return [state, toggle, settle];
 }
 
 interface SidebarControl {
@@ -63,17 +65,28 @@ const SidebarContext = createContext<SidebarControl>({ docked: true, toggle: () 
 
 /** The application frame: sidebar navigation beside the current page. */
 export function Shell() {
-  const [sidebar, toggle] = useSidebar();
+  const [sidebar, toggle, settle] = useSidebar();
   const location = useLocation();
   useHotkey("mod+.", toggle);
   const [narrow, setNarrow] = useState(() => matchMedia(narrowQuery).matches);
   useEffect(() => {
     const query = matchMedia(narrowQuery);
-    const update = () => setNarrow(query.matches);
+    const update = () => {
+      setNarrow(query.matches);
+      if (!query.matches) settle();
+    };
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, []);
+  }, [settle]);
   const control = useMemo(() => ({ docked: sidebar === "open" && !narrow, toggle }), [sidebar, narrow, toggle]);
+
+  // Escape closes the overlay sidebar, as it does a dialog.
+  useEffect(() => {
+    if (sidebar !== "mobile-open") return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && toggle();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebar, toggle]);
 
   // Close the overlay sidebar on small screens after navigating.
   useEffect(() => {
@@ -85,6 +98,7 @@ export function Shell() {
     <SidebarContext.Provider value={control}>
       <div className="shell" data-sidebar={sidebar}>
         <Sidebar onCollapse={toggle} />
+        {sidebar === "mobile-open" && narrow && <div className="sidebar-backdrop" aria-hidden onClick={toggle} />}
         <div className="main">
           <Outlet />
         </div>
@@ -103,7 +117,7 @@ function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     <nav className="sidebar" aria-label="Main">
       <div className="sidebar-header">
         <Link to="/" className="brand" aria-label="SCENARA home">
-          <Logo height={22} label="SCENARA" />
+          <Logo height={24} label="SCENARA" />
         </Link>
         <IconButton icon={PanelLeft} label="Hide sidebar" keys={[modKey, "."]} size="sm" onClick={onCollapse} tooltipSide="right" />
       </div>
