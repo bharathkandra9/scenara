@@ -32,8 +32,8 @@ DELETE FROM sessions WHERE token_hash = $1;
 DELETE FROM sessions WHERE expires_at <= $1;
 
 -- name: CreateLogin :exec
-INSERT INTO logins (state_hash, verifier, nonce, return_to, expires_at)
-VALUES ($1, $2, $3, $4, $5);
+INSERT INTO logins (state_hash, verifier, nonce, return_to, expires_at, desktop_redirect, desktop_state, desktop_challenge)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: TakeLogin :one
 DELETE FROM logins WHERE state_hash = $1 AND expires_at > $2
@@ -41,3 +41,14 @@ RETURNING *;
 
 -- name: DeleteExpiredLogins :execrows
 DELETE FROM logins WHERE expires_at <= $1;
+
+-- name: CreateDesktopGrant :exec
+INSERT INTO desktop_grants (code_hash, user_id, challenge, expires_at)
+VALUES ($1, $2, $3, $4);
+
+-- name: TakeDesktopGrant :one
+DELETE FROM desktop_grants WHERE code_hash = $1 AND expires_at > $2
+RETURNING *;
+
+-- name: DeleteExpiredDesktopGrants :execrows
+DELETE FROM desktop_grants WHERE expires_at <= $1;

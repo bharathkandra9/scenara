@@ -37,9 +37,30 @@ type Login struct {
 	Nonce     string
 	ReturnTo  string // a path on this site
 	ExpiresAt time.Time
+	// Desktop is set when the desktop app started the sign-in; it is then
+	// finished by a grant sent to the app, not by a browser session.
+	Desktop *DesktopLogin
 }
 
-// Session is a signed-in browser. Only a hash of its token is stored.
+// DesktopLogin is what a desktop sign-in sends back to the app (RFC 8252):
+// where the app listens on loopback, its state, and its PKCE challenge.
+type DesktopLogin struct {
+	RedirectURI string
+	State       string
+	Challenge   string // S256 code challenge
+}
+
+// DesktopGrant is a one-time code the desktop app exchanges for a session,
+// proving with its PKCE verifier that it started the sign-in.
+type DesktopGrant struct {
+	CodeHash  []byte
+	UserID    string
+	Challenge string
+	ExpiresAt time.Time
+}
+
+// Session is a signed-in browser or desktop app. Only a hash of its token
+// is stored.
 type Session struct {
 	TokenHash []byte
 	UserID    string
@@ -64,6 +85,11 @@ type Store interface {
 	// once. It returns ErrNotFound if there is none.
 	TakeLogin(ctx context.Context, stateHash []byte, now time.Time) (Login, error)
 
-	// DeleteExpired removes expired sessions and sign-ins.
+	CreateDesktopGrant(ctx context.Context, g DesktopGrant) error
+	// TakeDesktopGrant returns and deletes an unexpired grant, so each is
+	// used once. It returns ErrNotFound if there is none.
+	TakeDesktopGrant(ctx context.Context, codeHash []byte, now time.Time) (DesktopGrant, error)
+
+	// DeleteExpired removes expired sessions, sign-ins and grants.
 	DeleteExpired(ctx context.Context, now time.Time) error
 }

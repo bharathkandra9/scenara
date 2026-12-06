@@ -94,13 +94,18 @@ func (a *api) removeMember(w http.ResponseWriter, r *http.Request) error {
 }
 
 // anonymousRoutes may be called by someone who is not signed in: enough to
-// check the server and learn that signing in is needed.
+// check the server and learn that signing in is needed, and the stateless
+// conversions the web app uses while working without an account, which
+// read and store nothing.
 var anonymousRoutes = func() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, pattern := range []string{
 		"GET /api/v1/health",
 		"GET /api/v1/me",
 		"GET /api/v1/format-specs/screenplay/{version}",
+		"POST /api/v1/screenplay/statistics",
+		"POST /api/v1/interchange/fountain/import",
+		"POST /api/v1/interchange/fountain/export",
 	} {
 		mux.Handle(pattern, http.NotFoundHandler())
 	}

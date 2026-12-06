@@ -1,5 +1,5 @@
-import { Ellipsis, FilePlus, FileText, LogOut, Pencil, Search, Share2, Trash, Upload, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { Cloud, CloudUpload, Ellipsis, FilePlus, FileText, LogOut, Pencil, Search, Share2, Trash, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { DocumentMeta, Project } from "../../api/client";
 import { useApp } from "../app/context";
@@ -13,6 +13,7 @@ import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { NameDialog } from "../dialogs/NameDialog";
 import { roleLabels, ShareDialog } from "../dialogs/ShareDialog";
+import { deleteSyncedDocument, reconcileProject, removeFromThisComputer, syncProjectToAccount } from "../../sync/desktopSync";
 import { errorMessage, useAsync } from "../useAsync";
 import { NotFoundPage } from "./NotFoundPage";
 import { isNotFound } from "./errors";
@@ -77,13 +78,55 @@ interface ProjectContentsProps {
 }
 
 function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
-  const { api, platform, accounts, refreshProjects } = useApp();
+  const { api, platform, accounts, desktop, refreshProjects } = useApp();
   const navigate = useNavigate();
   const toast = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
-  const role = project.role ?? "owner"; // the desktop's single user owns everything
+
+  // On the desktop, a synced project is also in the account, where it may
+  // be shared: the role there is what counts.
+  const remoteId = desktop?.links.projects[project.id];
+  const online = !!(remoteId && desktop?.signedIn);
+  const [remoteProject] = useAsync(
+    async () => (online && remoteId && desktop ? desktop.client.remote.getProject(remoteId) : null),
+    [online, remoteId, desktop?.client],
+  );
+  const role = (remoteProject.status === "ready" && remoteProject.value?.role) || (project.role ?? "owner");
   const canWrite = role !== "viewer";
   const isOwner = role === "owner";
+  const canShare = accounts || online;
+  const [syncing, setSyncing] = useState(false);
+
+  // Bring the documents into step with the account when the page opens.
+  useEffect(() => {
+    if (!online || !remoteId || !desktop) return;
+    let active = true;
+    reconcileProject(api, desktop.client, project.id, remoteId)
+      .then(async () => {
+        if (!active) return;
+        await desktop.refresh();
+        reload();
+      })
+      .catch((e: unknown) => active && toast.error("Could not sync this project", errorMessage(e)));
+    return () => {
+      active = false;
+    };
+    // Once per opening: reload and refresh are not dependencies on purpose.
+  }, [online, remoteId, project.id]);
+
+  const syncToAccount = async () => {
+    if (!desktop) return;
+    setSyncing(true);
+    try {
+      await syncProjectToAccount(api, desktop.client, project);
+      await desktop.refresh();
+      toast.success("Syncing with your account", "You can now share this project and open it on other devices.");
+    } catch (e) {
+      toast.error("The project could not be synced", errorMessage(e));
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -106,9 +149,19 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
 
   const open = (doc: DocumentMeta) => navigate(documentPath(project.id, doc.id));
 
+  /** After a local change to a synced project, brings the account into step. */
+  const syncLater = () => {
+    if (online && remoteId && desktop) {
+      void reconcileProject(api, desktop.client, project.id, remoteId).then(() => desktop.refresh()).catch(() => {
+        // Retried the next time the project is opened.
+      });
+    }
+  };
+
   const create = async (title: string) => {
     const doc = await api.createDocument(project.id, title);
     refreshProjects();
+    syncLater();
     open(doc);
   };
 
@@ -128,6 +181,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
       await api.appendUpdate(doc.id, Y.encodeStateAsUpdate(ydoc));
       ydoc.destroy();
       refreshProjects();
+      syncLater();
       toast.success(`Imported “${title}”`, plural(screenplay.elements.length, "element"));
       open(doc);
     } catch (e) {
@@ -142,12 +196,17 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
   return (
     <>
       <Topbar crumbs={[{ label: "All projects", to: "/" }, { label: project.title }]}>
-        {accounts && <Button icon={Share2} onClick={() => setSharing(true)}>Share</Button>}
+        {desktop?.signedIn && !remoteId && (
+          <Button icon={CloudUpload} busy={syncing} onClick={() => void syncToAccount()}>Sync to account</Button>
+        )}
+        {canShare && <Button icon={Share2} onClick={() => setSharing(true)}>Share</Button>}
         <Menu trigger={<IconButton icon={Ellipsis} label="Project actions" />} label="Project actions">
           <MenuItem icon={Pencil} onSelect={() => setRenamingProject(true)} disabled={!isOwner}>Rename project</MenuItem>
-          {accounts && <MenuItem icon={Share2} onSelect={() => setSharing(true)}>Manage access</MenuItem>}
+          {canShare && <MenuItem icon={Share2} onSelect={() => setSharing(true)}>Manage access</MenuItem>}
           <MenuSeparator />
-          {accounts && !isOwner ? (
+          {remoteId ? (
+            <MenuItem icon={Trash} onSelect={() => setDeletingProject(true)} danger>Remove from this computer…</MenuItem>
+          ) : canShare && !isOwner ? (
             <MenuItem icon={LogOut} onSelect={() => setSharing(true)} danger>Leave project…</MenuItem>
           ) : (
             <MenuItem icon={Trash} onSelect={() => setDeletingProject(true)} disabled={!isOwner} danger>Delete project…</MenuItem>
@@ -164,7 +223,8 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                 <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
                   <div className="page-title-row">
                     <h1>{project.title}</h1>
-                    {accounts && <Badge tone={isOwner ? undefined : "accent"}>{roleLabels[role]}</Badge>}
+                    {canShare && <Badge tone={isOwner ? undefined : "accent"}>{roleLabels[role]}</Badge>}
+                    {remoteId && <Badge><Cloud size={12} aria-hidden />{desktop?.signedIn ? "Synced" : "Sync paused"}</Badge>}
                   </div>
                   <p>{plural(documents.length, "screenplay")} · edited {relativeTime(lastEdited)}</p>
                 </div>
@@ -246,6 +306,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
         initial={project.title} submitLabel="Save"
         onSubmit={async (title) => {
           await api.renameProject(project.id, title);
+          if (online && remoteId) await desktop!.client.remote.renameProject(remoteId, title).catch(() => {});
           reload();
           refreshProjects();
           toast.success("Project renamed");
@@ -254,29 +315,38 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
         label="Screenplay title" initial={renamingDoc?.title ?? ""} submitLabel="Save"
         onSubmit={async (title) => {
           await api.renameDocument(renamingDoc!.id, title);
+          const remoteDoc = online ? desktop?.links.documents[renamingDoc!.id] : undefined;
+          if (remoteDoc) await desktop!.client.remote.renameDocument(remoteDoc, title).catch(() => {});
           reload();
           toast.success("Screenplay renamed");
         }} />
-      <ConfirmDialog open={deletingProject} onOpenChange={setDeletingProject} title={`Delete “${project.title}”?`}
-        description={`This permanently deletes the project and its ${plural(documents.length, "screenplay")}${accounts ? ", for everyone it is shared with" : ""}. This cannot be undone.`}
-        confirmLabel="Delete project"
+      <ConfirmDialog open={deletingProject} onOpenChange={setDeletingProject}
+        title={remoteId ? `Remove “${project.title}” from this computer?` : `Delete “${project.title}”?`}
+        description={remoteId
+          ? "It stops syncing and is removed from this computer. The copy in your account stays, for you and everyone it is shared with."
+          : `This permanently deletes the project and its ${plural(documents.length, "screenplay")}${accounts ? ", for everyone it is shared with" : ""}. This cannot be undone.`}
+        confirmLabel={remoteId ? "Remove from this computer" : "Delete project"}
         onConfirm={async () => {
           try {
-            await api.deleteProject(project.id);
+            await removeFromThisComputer(api, desktop?.client, desktop?.links, project.id);
+            await desktop?.refresh();
           } catch (e) {
             toast.error("The project was not deleted", errorMessage(e));
             throw e;
           }
           refreshProjects();
-          toast.success("Project deleted");
+          toast.success(remoteId ? "Removed from this computer" : "Project deleted");
           navigate("/");
         }} />
       <ConfirmDialog open={deletingDoc !== undefined} onOpenChange={(o) => !o && setDeletingDoc(undefined)}
-        title={`Delete “${deletingDoc?.title ?? ""}”?`} description="This permanently deletes the screenplay and its history. This cannot be undone."
+        title={`Delete “${deletingDoc?.title ?? ""}”?`}
+        description={`This permanently deletes the screenplay and its history${remoteId ? ", here and in your account, for everyone the project is shared with" : ""}. This cannot be undone.`}
         confirmLabel="Delete screenplay"
         onConfirm={async () => {
           try {
-            await api.deleteDocument(deletingDoc!.id);
+            if (remoteId && !online) throw new Error("Sign in to sync before deleting a synced screenplay, so it is deleted everywhere.");
+            await deleteSyncedDocument(api, online ? desktop?.client : undefined, desktop?.links, deletingDoc!.id);
+            await desktop?.refresh();
           } catch (e) {
             toast.error("The screenplay was not deleted", errorMessage(e));
             throw e;
@@ -287,6 +357,16 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
       {accounts && (
         <ShareDialog open={sharing} onOpenChange={setSharing} projectId={project.id} projectTitle={project.title} role={role}
           onLeft={() => navigate("/")} />
+      )}
+      {!accounts && online && remoteId && desktop?.account?.account && (
+        <ShareDialog open={sharing} onOpenChange={setSharing} projectId={remoteId} projectTitle={project.title} role={role}
+          remote={{ api: desktop.client.remote, userId: desktop.account.account.user.id }}
+          onLeft={async () => {
+            await removeFromThisComputer(api, desktop.client, desktop.links, project.id).catch(() => {});
+            await desktop.refresh();
+            refreshProjects();
+            navigate("/");
+          }} />
       )}
     </>
   );

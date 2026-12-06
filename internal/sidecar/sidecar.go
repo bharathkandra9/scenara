@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/bharathkandra9/scenara/internal/httpapi"
+	"github.com/bharathkandra9/scenara/internal/sidecar/remote"
 	"github.com/bharathkandra9/scenara/internal/storage/sqlite"
 	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
@@ -65,8 +66,17 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 		}
 	}()
 
+	accounts, err := remote.New(remote.Config{
+		DataDir: cfg.DataDir, DefaultServer: cfg.SyncServer,
+		SignInTimeout: cfg.SignInTimeout, RequestTimeout: cfg.SyncTimeout,
+	}, logger)
+	if err != nil {
+		return fmt.Errorf("open sync state: %w", err)
+	}
+	defer accounts.Close()
+
 	token := rand.Text() // 128 bits from crypto/rand
-	handler, err := httpapi.New(httpapi.Options{
+	api, err := httpapi.New(httpapi.Options{
 		Logger:       logger,
 		MaxBodyBytes: cfg.MaxBodyBytes,
 		Workspace:    workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now}),
@@ -75,6 +85,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 	if err != nil {
 		return fmt.Errorf("build API: %w", err)
 	}
+	handler := http.NewServeMux()
+	handler.Handle(remote.Prefix, guard(token, cfg.AllowedOrigins, logger)(accounts.Handler()))
+	handler.Handle("/", api)
 
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {

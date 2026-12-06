@@ -27,6 +27,9 @@ const (
 	EnvShutdownTimeout   = "SCENARA_SIDECAR_SHUTDOWN_TIMEOUT"
 	EnvLogLevel          = "SCENARA_SIDECAR_LOG_LEVEL"
 	EnvExitOnStdinClose  = "SCENARA_SIDECAR_EXIT_ON_STDIN_CLOSE"
+	EnvSyncServer        = "SCENARA_SIDECAR_SYNC_SERVER"
+	EnvSyncTimeout       = "SCENARA_SIDECAR_SYNC_TIMEOUT"
+	EnvSignInTimeout     = "SCENARA_SIDECAR_SIGN_IN_TIMEOUT"
 )
 
 // Config is the sidecar's validated configuration.
@@ -51,6 +54,14 @@ type Config struct {
 	// ExitOnStdinClose stops the sidecar when its standard input closes,
 	// which happens when the shell that launched it exits, even by crashing.
 	ExitOnStdinClose bool
+	// SyncServer is the server offered when signing in to sync for the
+	// first time, such as https://scenara.example.com. Optional: people can
+	// enter any server.
+	SyncServer string
+	// SyncTimeout bounds requests to the server, except live connections.
+	SyncTimeout time.Duration
+	// SignInTimeout is how long signing in in the browser may take.
+	SignInTimeout time.Duration
 }
 
 // ErrInvalidConfig reports configuration the sidecar refuses to start with.
@@ -73,6 +84,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		ShutdownTimeout:   r.Duration(EnvShutdownTimeout, 10*time.Second),
 		LogLevel:          r.Level(EnvLogLevel, slog.LevelInfo),
 		ExitOnStdinClose:  r.Bool(EnvExitOnStdinClose, true),
+		SyncServer:        r.Str(EnvSyncServer, ""),
+		SyncTimeout:       r.Duration(EnvSyncTimeout, 30*time.Second),
+		SignInTimeout:     r.Duration(EnvSignInTimeout, 10*time.Minute),
 	}
 	if err := errors.Join(append(r.Errs(), cfg.validate())...); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
@@ -103,13 +117,18 @@ func (c *Config) validate() error {
 		}
 		c.AllowedOrigins[i] = normalized
 	}
+	if c.SyncServer != "" {
+		if u, err := url.Parse(c.SyncServer); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("%s %q must be an http(s) URL", EnvSyncServer, c.SyncServer))
+		}
+	}
 	if c.MaxBodyBytes < 1 {
 		errs = append(errs, fmt.Errorf("%s must be at least 1", EnvMaxBodyBytes))
 	}
 	for name, d := range map[string]time.Duration{
 		EnvReadHeaderTimeout: c.ReadHeaderTimeout, EnvReadTimeout: c.ReadTimeout,
 		EnvWriteTimeout: c.WriteTimeout, EnvIdleTimeout: c.IdleTimeout, EnvShutdownTimeout: c.ShutdownTimeout,
-		EnvDBBusyTimeout: c.DBBusyTimeout,
+		EnvDBBusyTimeout: c.DBBusyTimeout, EnvSyncTimeout: c.SyncTimeout, EnvSignInTimeout: c.SignInTimeout,
 	} {
 		if d <= 0 {
 			errs = append(errs, fmt.Errorf("%s must be positive", name))

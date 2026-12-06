@@ -1,11 +1,14 @@
-import { Clapperboard, Folder, Keyboard, LayoutGrid, LogOut, Monitor, Moon, PanelLeft, Settings, Sun, Users } from "lucide-react";
+import { Clapperboard, Cloud, CloudOff, Folder, HardDrive, Keyboard, LayoutGrid, LogIn, LogOut, Monitor, Moon, PanelLeft, Settings, Sun, Users } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Avatar } from "../components/Avatar";
-import { IconButton } from "../components/Button";
+import { Button, IconButton } from "../components/Button";
 import { modKey } from "../components/Kbd";
 import { Menu, MenuItem, MenuLabel, MenuRadio, MenuSeparator } from "../components/Menu";
 import { Skeleton } from "../components/Feedback";
+import { useToast } from "../components/Toast";
+import { SyncSignInDialog } from "../dialogs/SyncSignInDialog";
+import { errorMessage } from "../useAsync";
 import { useApp } from "./context";
 import { useHotkey } from "./hotkeys";
 import { useTheme, type ThemePreference } from "./theme";
@@ -124,17 +127,52 @@ function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         </div>
       </div>
       <div className="sidebar-footer">
+        <SyncCard />
         <AccountMenu />
       </div>
     </nav>
   );
 }
 
+/** Where the work is kept, and the way to start syncing it. */
+function SyncCard() {
+  const { mode, desktop, platform } = useApp();
+  const location = useLocation();
+  const [signingIn, setSigningIn] = useState(false);
+
+  if (mode === "browser") {
+    return (
+      <div className="sync-card">
+        <span className="sync-card-title"><HardDrive size={14} aria-hidden />Saved in this browser</span>
+        <p>Sign in to sync across devices and write with others. Your work comes with you.</p>
+        <Button size="sm" variant="primary" icon={LogIn} onClick={() => platform.signIn(location.pathname + location.search)}>Sign in</Button>
+      </div>
+    );
+  }
+  if (mode !== "desktop" || !desktop?.account || desktop.signedIn) return null;
+  const paused = desktop.account.account !== null; // signed in before
+  return (
+    <>
+      <div className="sync-card">
+        <span className="sync-card-title">
+          {paused ? <CloudOff size={14} aria-hidden /> : <HardDrive size={14} aria-hidden />}
+          {paused ? "Sync is paused" : "On this computer"}
+        </span>
+        <p>{paused ? "Sign in again to keep synced projects up to date." : "Sign in to sync projects across devices and write with others."}</p>
+        <Button size="sm" variant="primary" icon={LogIn} onClick={() => setSigningIn(true)}>{paused ? "Sign in again" : "Sign in to sync"}</Button>
+      </div>
+      <SyncSignInDialog open={signingIn} onOpenChange={setSigningIn} />
+    </>
+  );
+}
+
 function AccountMenu() {
-  const { me, accounts, platform, showShortcuts } = useApp();
+  const { me, accounts, mode, desktop, platform, showShortcuts } = useApp();
+  const toast = useToast();
   const [theme, setTheme] = useTheme();
-  const user = me.user;
-  const trigger: ReactElement = accounts && user ? (
+  const user = accounts ? me.user : desktop?.signedIn ? desktop.account?.account?.user ?? null : null;
+  const server = desktop?.signedIn ? desktop.account?.account?.server : undefined;
+  const trigger: ReactElement = user ? (
     <button className="account-trigger" aria-label="Account and preferences">
       <Avatar id={user.id} name={user.name || user.email} />
       <span>
@@ -148,8 +186,25 @@ function AccountMenu() {
       <span><span className="account-name">Preferences</span></span>
     </button>
   );
+
+  const signOutOfSync = async () => {
+    try {
+      await desktop?.client.signOut();
+      await desktop?.refresh();
+      toast.success("Signed out", "Your projects stay on this computer.");
+    } catch (e) {
+      toast.error("Could not sign out", errorMessage(e));
+    }
+  };
+
   return (
     <Menu trigger={trigger} align="start" side="top" label="Account and preferences">
+      {server && (
+        <>
+          <MenuLabel><Cloud size={12} aria-hidden /> Syncing with {new URL(server).host}</MenuLabel>
+          <MenuSeparator />
+        </>
+      )}
       <MenuLabel>Theme</MenuLabel>
       <MenuRadio value={theme} onChange={setTheme} options={themeOptions} />
       <MenuSeparator />
@@ -158,6 +213,12 @@ function AccountMenu() {
         <>
           <MenuSeparator />
           <MenuItem icon={LogOut} onSelect={() => void platform.signOut()}>Sign out</MenuItem>
+        </>
+      )}
+      {mode === "desktop" && desktop?.signedIn && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={LogOut} onSelect={() => void signOutOfSync()}>Sign out of sync</MenuItem>
         </>
       )}
     </Menu>

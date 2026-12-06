@@ -28,7 +28,10 @@ const corsMaxAge = 600
 //  3. A CORS preflight from an allowed origin is answered without a token,
 //     because browsers never send credentials on preflights.
 //  4. Every other request needs Authorization: Bearer <token>. It then acts
-//     as the local actor, the only user of the desktop workspace.
+//     as the local actor, the only user of the desktop workspace. A
+//     WebSocket, which browsers open without custom headers, may carry the
+//     token as ?access_token= instead; it is removed before the request
+//     goes further.
 func guard(token string, allowedOrigins []string, logger *slog.Logger) func(http.Handler) http.Handler {
 	want := []byte(token)
 	return func(next http.Handler) http.Handler {
@@ -50,7 +53,14 @@ func guard(token string, allowedOrigins []string, logger *slog.Logger) func(http
 					return
 				}
 			}
-			if !validToken(r.Header.Get("Authorization"), want) {
+			header := r.Header.Get("Authorization")
+			if header == "" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+				q := r.URL.Query()
+				header = "Bearer " + q.Get("access_token")
+				q.Del("access_token")
+				r.URL.RawQuery = q.Encode()
+			}
+			if !validToken(header, want) {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="scenara-sidecar"`)
 				deny(w, r, logger, http.StatusUnauthorized, httpapi.CodeUnauthorized, "missing or invalid token")
 				return

@@ -233,3 +233,7 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes pulse { 50% { opacity: 0.35; } }
+
+/* Progress bar */
+.progress { height: 6px; border-radius: 999px; background: var(--bg-active); overflow: hidden; }
+.progress-bar { height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--duration) ease; }

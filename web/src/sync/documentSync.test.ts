@@ -225,3 +225,44 @@ describe("DocumentSync lifecycle", () => {
     expect(server.log).toHaveLength(0);
   });
 });
+
+describe("two syncs sharing one document", () => {
+  it("keeps both backends in step, merging what each has", async () => {
+    const local = new FakeServer(); // the desktop sidecar
+    const remote = new FakeServer(); // the server
+    // Each has edits the other lacks: offline work on this computer, and a collaborator's.
+    const seed = new DocumentSync(local, "doc", options());
+    await seed.load();
+    type(seed, "Offline. ");
+    await seed.destroy();
+    const other = new DocumentSync(remote, "doc", options());
+    await other.load();
+    type(other, "Online.");
+    await other.destroy();
+
+    const doc = new Y.Doc();
+    const a = new DocumentSync(local, "doc", options(), doc);
+    const b = new DocumentSync(remote, "doc", options(), doc);
+    await a.load();
+    await b.load();
+    await vi.advanceTimersByTimeAsync(100);
+    const both = doc.getText("t").toString();
+    expect(both).toContain("Offline.");
+    expect(both).toContain("Online.");
+    expect(await local.contents()).toBe(both);
+    expect(await remote.contents()).toBe(both);
+
+    // A new edit goes to both, once each.
+    const localAppends = local.log.length;
+    const remoteAppends = remote.log.length;
+    doc.getText("t").insert(0, ">");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(local.log.length).toBe(localAppends + 1);
+    expect(remote.log.length).toBe(remoteAppends + 1);
+
+    await a.destroy();
+    expect(doc.isDestroyed).toBe(false); // shared: whoever made it destroys it
+    await b.destroy();
+    doc.destroy();
+  });
+});

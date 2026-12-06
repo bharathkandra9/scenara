@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -30,6 +31,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET "+LoginPath, s.login)
 	mux.HandleFunc("GET "+CallbackPath, s.callback)
 	mux.HandleFunc("POST "+LogoutPath, s.logout)
+	mux.HandleFunc("POST "+TokenPath, s.token)
 	return mux
 }
 
@@ -47,14 +49,19 @@ type claims struct {
 // login starts a sign-in: it records what the callback will need and sends
 // the browser to the provider.
 func (s *Service) login(w http.ResponseWriter, r *http.Request) {
-	state, nonce, verifier := newToken(), newToken(), oauth2.GenerateVerifier()
-	err := s.store.CreateLogin(r.Context(), Login{
-		StateHash: hash(state), Verifier: verifier, Nonce: nonce,
-		ReturnTo: safeReturnTo(r.URL.Query().Get("returnTo")), ExpiresAt: s.cfg.Now().Add(s.cfg.LoginTTL),
-	})
+	desktop, err := desktopLogin(r.URL.Query())
 	if err != nil {
+		http.Error(w, "invalid desktop sign-in request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	state, nonce, verifier := newToken(), newToken(), oauth2.GenerateVerifier()
+	login := Login{
+		StateHash: hash(state), Verifier: verifier, Nonce: nonce,
+		ReturnTo: safeReturnTo(r.URL.Query().Get("returnTo")), ExpiresAt: s.cfg.Now().Add(s.cfg.LoginTTL), Desktop: desktop,
+	}
+	if err := s.store.CreateLogin(r.Context(), login); err != nil {
 		s.logger.ErrorContext(r.Context(), "start sign-in", "error", err)
-		s.fail(w, r, ErrorUnavailable, r.URL.Query().Get("returnTo"))
+		s.fail(w, r, ErrorUnavailable, &login)
 		return
 	}
 	// The state is also kept in a cookie, so the callback only completes in
@@ -79,64 +86,80 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	s.setCookie(w, s.loginCookieName(), "", -1)
-	if code := q.Get("error"); code != "" {
-		s.logger.InfoContext(ctx, "sign-in refused by provider", "error", truncate(code, 64))
-		s.fail(w, r, ErrorCancelled, "")
-		return
-	}
-
 	state := q.Get("state")
 	cookie, err := r.Cookie(s.loginCookieName())
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
-		s.fail(w, r, ErrorExpired, "")
+		s.fail(w, r, ErrorExpired, nil)
 		return
 	}
-	login, err := s.store.TakeLogin(ctx, hash(state), s.cfg.Now())
+	stored, err := s.store.TakeLogin(ctx, hash(state), s.cfg.Now())
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
 			s.logger.ErrorContext(ctx, "finish sign-in", "error", err)
 		}
-		s.fail(w, r, ErrorExpired, "")
+		s.fail(w, r, ErrorExpired, nil)
+		return
+	}
+	login := &stored
+	if code := q.Get("error"); code != "" {
+		s.logger.InfoContext(ctx, "sign-in refused by provider", "error", truncate(code, 64))
+		s.fail(w, r, ErrorCancelled, login)
 		return
 	}
 
-	identity, err := s.identify(r, q.Get("code"), login)
+	identity, err := s.identify(r, q.Get("code"), stored)
 	if err != nil {
 		var refusal refusedError
 		if errors.As(err, &refusal) {
 			s.logger.InfoContext(ctx, "sign-in refused", "reason", refusal.code)
-			s.fail(w, r, refusal.code, login.ReturnTo)
+			s.fail(w, r, refusal.code, login)
 			return
 		}
 		s.logger.WarnContext(ctx, "sign-in failed", "error", err)
-		s.fail(w, r, ErrorProvider, login.ReturnTo)
+		s.fail(w, r, ErrorProvider, login)
 		return
 	}
 	user, err := s.store.UpsertUser(ctx, identity, s.cfg.Now())
 	if errors.Is(err, ErrEmailTaken) {
 		s.logger.InfoContext(ctx, "sign-in refused", "reason", ErrorEmailTaken)
-		s.fail(w, r, ErrorEmailTaken, login.ReturnTo)
+		s.fail(w, r, ErrorEmailTaken, login)
 		return
 	}
 	if err != nil {
 		s.logger.ErrorContext(ctx, "save user", "error", err)
-		s.fail(w, r, ErrorUnavailable, login.ReturnTo)
+		s.fail(w, r, ErrorUnavailable, login)
+		return
+	}
+	if login.Desktop != nil {
+		s.finishDesktop(w, r, login.Desktop, user)
 		return
 	}
 
-	token := newToken()
-	now := s.cfg.Now()
-	if err := s.store.CreateSession(ctx, Session{
-		TokenHash: hash(token), UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(s.cfg.SessionTTL),
-	}); err != nil {
+	_, token, _, err := s.newSession(r, user.ID, s.cfg.SessionTTL)
+	if err != nil {
 		s.logger.ErrorContext(ctx, "create session", "error", err)
-		s.fail(w, r, ErrorUnavailable, login.ReturnTo)
+		s.fail(w, r, ErrorUnavailable, login)
 		return
 	}
 	s.setCookie(w, s.sessionCookieName(), token, s.cfg.SessionTTL)
 	s.logger.InfoContext(ctx, "signed in", "userId", user.ID)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, login.ReturnTo, http.StatusSeeOther)
+}
+
+// newSession starts a session for a user, returning its token.
+func (s *Service) newSession(r *http.Request, userID string, ttl time.Duration) (User, string, time.Time, error) {
+	token := newToken()
+	now := s.cfg.Now()
+	expires := now.Add(ttl)
+	if err := s.store.CreateSession(r.Context(), Session{TokenHash: hash(token), UserID: userID, CreatedAt: now, ExpiresAt: expires}); err != nil {
+		return User{}, "", time.Time{}, err
+	}
+	user, err := s.store.SessionUser(r.Context(), hash(token), now)
+	if err != nil {
+		return User{}, "", time.Time{}, err
+	}
+	return user, token, expires, nil
 }
 
 // refusedError is a sign-in the provider allowed but this site refuses.
@@ -198,6 +221,17 @@ func (s *Service) domainAllowed(email, hostedDomain string) bool {
 // logout ends the session. It only accepts requests from this site, so
 // another site cannot sign people out.
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
+	if token, ok := bearerToken(r); ok {
+		// The desktop app signing out. No cookie is involved, so another
+		// site cannot forge this; it needs the token.
+		if err := s.store.DeleteSession(r.Context(), hash(token)); err != nil {
+			s.logger.ErrorContext(r.Context(), "delete session", "error", err)
+			httpapi.WriteError(w, r, s.logger, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if !s.sameOrigin(r) {
 		s.deny(w, r, http.StatusForbidden, httpapi.CodeForbidden, "request from another site")
 		return
@@ -253,11 +287,20 @@ func truncate(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
-// fail ends a sign-in that did not complete by sending the person back to
-// the web app's sign-in page, which explains the reason and offers to try
-// again. returnTo, when known, is kept so trying again lands in the same place.
-func (s *Service) fail(w http.ResponseWriter, r *http.Request, code, returnTo string) {
+// fail ends a sign-in that did not complete. A desktop sign-in reports the
+// reason to the app; any other goes back to the web app's sign-in page,
+// which explains the reason and offers to try again, keeping the page the
+// person was on. login is nil when the sign-in is not known.
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, code string, login *Login) {
+	if login != nil && login.Desktop != nil {
+		toDesktop(w, r, login.Desktop, url.Values{"error": {code}})
+		return
+	}
 	q := url.Values{"error": {code}}
+	returnTo := ""
+	if login != nil {
+		returnTo = login.ReturnTo
+	}
 	if rt := safeReturnTo(returnTo); rt != "/" {
 		q.Set("returnTo", rt)
 	}

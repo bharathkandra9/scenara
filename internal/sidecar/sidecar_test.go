@@ -131,10 +131,11 @@ func TestGuard(t *testing.T) {
 		{"preflight, allowed origin", "OPTIONS", "127.0.0.1:5000", testOrigin, "", "POST", 204, true},
 		{"preflight, other origin", "OPTIONS", "127.0.0.1:5000", "https://evil.example", "", "POST", 403, false},
 		{"OPTIONS without preflight header", "OPTIONS", "127.0.0.1:5000", testOrigin, "", "", 401, true},
+		{"token in the query of a plain request", "GET", "127.0.0.1:5000", "", "", "", 401, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(tt.method, "/api/v1/health", nil)
+			req := httptest.NewRequest(tt.method, "/api/v1/health?access_token="+token, nil)
 			req.Host = tt.host
 			if tt.origin != "" {
 				req.Header.Set("Origin", tt.origin)
@@ -158,6 +159,28 @@ func TestGuard(t *testing.T) {
 				t.Error("response leaks the token")
 			}
 		})
+	}
+}
+
+func TestGuardTakesTheWebSocketTokenFromTheQuery(t *testing.T) {
+	const token = "s3cret-token-value"
+	var seenQuery string
+	h := guard(token, []string{testOrigin}, slog.New(slog.DiscardHandler))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQuery = r.URL.RawQuery
+	}))
+	for query, want := range map[string]int{"access_token=" + token + "&after=3": 200, "access_token=nope": 401, "": 401} {
+		req := httptest.NewRequest(http.MethodGet, "/sync/v1/remote/api/v1/documents/d/live?"+query, nil)
+		req.Host = "127.0.0.1:5000"
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("Upgrade", "websocket")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%q: status %d, want %d", query, rec.Code, want)
+		}
+	}
+	if seenQuery != "after=3" {
+		t.Errorf("the token went further: %q", seenQuery)
 	}
 }
 
@@ -191,7 +214,12 @@ func startSidecar(t *testing.T, ctx context.Context, logs io.Writer) (Handshake,
 
 func get(t *testing.T, url, token string) int {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url+"/api/v1/health", nil)
+	return getPath(t, url+"/api/v1/health", token)
+}
+
+func getPath(t *testing.T, target, token string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +257,13 @@ func TestRunServesUntilStdinCloses(t *testing.T) {
 	}
 	if status := get(t, h.URL, ""); status != http.StatusUnauthorized {
 		t.Errorf("without token: status %d", status)
+	}
+	// The sync endpoints sit behind the same guard.
+	if status := getPath(t, h.URL+"/sync/v1/account", h.Token); status != http.StatusOK {
+		t.Errorf("sync with token: status %d", status)
+	}
+	if status := getPath(t, h.URL+"/sync/v1/account", ""); status != http.StatusUnauthorized {
+		t.Errorf("sync without token: status %d", status)
 	}
 	if err := stdin.Close(); err != nil {
 		t.Fatal(err)

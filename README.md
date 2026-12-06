@@ -22,16 +22,22 @@ Foundation stage. What exists:
 | `internal/storage/sqlite` | The SQLite store for the desktop: goose migrations and sqlc queries (ADR 0003). |
 | `internal/storage/postgres` | The PostgreSQL store for the hosted service: workspace, members, accounts, update announcements (ADR 0005). |
 | `internal/workspace/storetest` | The test suite both stores must pass. |
-| `internal/auth` | Sign-in through an OpenID Connect provider, and sessions (ADR 0005). |
+| `internal/auth` | Sign-in through an OpenID Connect provider, sessions, and desktop sign-in (ADR 0005, ADR 0006). |
 | `internal/live` | Fans update announcements out to clients watching a document. |
 | `internal/server`, `cmd/scenara-server` | The hosted service: web app, API, sign-in and live updates. |
 | `cmd/scenara-dev-idp` | A sign-in provider for local development only. |
 | `internal/sidecar`, `cmd/scenara-sidecar` | The desktop sidecar: loopback only, per-launch token, Origin and Host checks, exits when the shell does. |
+| `internal/sidecar/remote`, `api/desktop-sync.yaml` | Signing the desktop in to a server, and syncing chosen projects with the account (ADR 0006). |
 | `web/` | The React frontend for desktop and web: app shell, editor workspace, TypeScript formatting engine, sync client, platform adapters (ADR 0004). Design system: [docs/design-system.md](docs/design-system.md). |
 | `desktop/` | The Tauri 2 shell: starts the sidecar and hosts the frontend. |
 
-Not started: signed release builds, deployment, syncing desktop projects
-to the hosted service, and live presence (who else is in a document).
+Signing in is optional (ADR 0006). On the web, "Start without an account"
+keeps work in the browser, and signing in later moves it into the account.
+The desktop works on its own, and can sign in to a server to sync chosen
+projects and share them.
+
+Not started: signed release builds, deployment, and live presence (who else
+is in a document).
 
 ## Running the app
 
@@ -101,6 +107,10 @@ SCENARA_SIDECAR_ALLOWED_ORIGINS=tauri://localhost \
 SCENARA_SIDECAR_DATA_DIR="$PWD/.data" \
 go run ./cmd/scenara-sidecar
 ```
+
+To offer a server when the desktop signs in to sync, set
+`SCENARA_SIDECAR_SYNC_SERVER=https://scenara.example.com`. The server must
+be reachable over https (or http on this computer).
 
 It prints one line, `{"protocol":1,"url":"http://127.0.0.1:<port>","token":"<token>"}`,
 and serves until stdin closes (Ctrl-D) or it gets SIGINT/SIGTERM. Send

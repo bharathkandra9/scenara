@@ -32,6 +32,15 @@ export interface Platform {
    * null where WebSockets to the backend are not offered.
    */
   liveUrl(path: string): string | null;
+  /**
+   * The desktop's way to a SCENARA server, through the sidecar
+   * (api/desktop-sync.yaml): requests to the sidecar's /sync/v1 endpoints,
+   * and the WebSocket URL for a server API path. Desktop only.
+   */
+  readonly sync?: {
+    readonly transport: Transport;
+    liveUrl(path: string): string;
+  };
   /** Sends the user to the identity provider, coming back to returnTo (a path). Web only. */
   signIn(returnTo: string): void;
   /** Ends the session and shows the sign-in page. Web only. */

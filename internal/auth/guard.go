@@ -11,14 +11,17 @@ import (
 )
 
 // Guard returns API middleware (httpapi.Options.Guard). It identifies the
-// caller from the session cookie and makes them the workspace actor. It
-// refuses with 401 a caller who is not signed in, unless anonymous says
-// the endpoint allows it, and with 403 a request that changes data or
-// opens a WebSocket from another site.
+// caller from the session cookie, or from a bearer token for the desktop
+// app, and makes them the workspace actor. It refuses with 401 a caller who
+// is not signed in, unless anonymous says the endpoint allows it, and with
+// 403 a cookie-authenticated request that changes data or opens a
+// WebSocket from another site. Bearer requests need no such check: a
+// browser never adds the header on its own, so another site cannot forge one.
 func (s *Service) Guard(anonymous func(*http.Request) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if (changesData(r.Method) || isWebSocket(r)) && !s.sameOrigin(r) {
+			_, bearer := bearerToken(r)
+			if !bearer && (changesData(r.Method) || isWebSocket(r)) && !s.sameOrigin(r) {
 				s.deny(w, r, http.StatusForbidden, httpapi.CodeForbidden, "request from another site")
 				return
 			}

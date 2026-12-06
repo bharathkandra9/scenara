@@ -47,7 +47,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 
 	signIn, err := auth.New(ctx, auth.Config{
 		PublicURL: cfg.PublicURL, Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
-		Scopes: cfg.OIDCScopes, SessionTTL: cfg.SessionTTL, LoginTTL: cfg.LoginTTL,
+		Scopes: cfg.OIDCScopes, SessionTTL: cfg.SessionTTL, DesktopSessionTTL: cfg.DesktopSessionTTL, LoginTTL: cfg.LoginTTL,
 		RequireVerifiedEmail: cfg.RequireVerifiedEmail, AllowedEmailDomains: cfg.AllowedEmailDomains, Google: cfg.Google(), HTTPClient: &http.Client{Timeout: cfg.OIDCTimeout}, Now: time.Now,
 	}, store, logger)
 	if err != nil {

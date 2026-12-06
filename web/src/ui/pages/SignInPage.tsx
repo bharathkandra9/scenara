@@ -1,4 +1,4 @@
-import { Clapperboard, LogIn, ShieldCheck } from "lucide-react";
+import { Clapperboard, LogIn, PenLine, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Platform } from "../../platform";
 import { Button } from "../components/Button";
@@ -10,7 +10,14 @@ import { domainList, providerName, returnTo, signInNotice, type SignInInfo } fro
  * The front door of the hosted service. Signing in happens at the identity
  * provider; this page starts it, and explains how the last attempt ended.
  */
-export function SignInPage({ platform, info }: { platform: Platform; info: SignInInfo | undefined }) {
+export interface SignInPageProps {
+  platform: Platform;
+  info: SignInInfo | undefined;
+  /** Starts working in this browser, without an account. */
+  onStartWithoutAccount: () => void;
+}
+
+export function SignInPage({ platform, info, onStartWithoutAccount }: SignInPageProps) {
   const [busy, setBusy] = useState(false);
   const notice = useMemo(() => signInNotice(new URLSearchParams(location.search), info), [info]);
   const google = info?.provider === "Google";
@@ -31,11 +38,10 @@ export function SignInPage({ platform, info }: { platform: Platform; info: SignI
           </span>
 
           <header>
-            <h1>Sign in to SCENARA</h1>
+            <h1>Write your screenplay</h1>
             <p>
-              {domains.length > 0
-                ? <>Use your <strong>{domainList(domains)}</strong> {google ? "Google Workspace" : "work"} account.</>
-                : <>Use your {google ? "Google" : "organisation’s"} account to open your projects and the screenplays shared with you.</>}
+              Sign in to keep your work in sync across devices and write together with others
+              {domains.length > 0 ? <>, using your <strong>{domainList(domains)}</strong> {google ? "Google Workspace" : "work"} account</> : null}.
             </p>
           </header>
 
@@ -57,9 +63,13 @@ export function SignInPage({ platform, info }: { platform: Platform; info: SignI
             </Button>
           )}
 
+          <div className="auth-divider"><span>or</span></div>
+          <Button size="lg" icon={PenLine} block onClick={onStartWithoutAccount}>Start without an account</Button>
+          <p className="auth-note">Your work stays in this browser. Sign in any time to keep it in your account.</p>
+
           <footer className="auth-footer">
             <p><ShieldCheck size={14} aria-hidden /> Your password stays with {google ? "Google" : providerName(info)}; SCENARA never sees it.</p>
-            <p>Trouble signing in? Contact your workspace administrator.</p>
+            {domains.length > 0 && <p>Trouble signing in? Contact your workspace administrator.</p>}
           </footer>
         </div>
       </section>

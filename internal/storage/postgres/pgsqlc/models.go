@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+type DesktopGrant struct {
+	CodeHash  []byte
+	UserID    string
+	Challenge string
+	ExpiresAt time.Time
+}
+
 type Document struct {
 	ID        string
 	ProjectID string
@@ -41,11 +48,14 @@ type DocumentUpdate struct {
 }
 
 type Login struct {
-	StateHash []byte
-	Verifier  string
-	Nonce     string
-	ReturnTo  string
-	ExpiresAt time.Time
+	StateHash        []byte
+	Verifier         string
+	Nonce            string
+	ReturnTo         string
+	ExpiresAt        time.Time
+	DesktopRedirect  string
+	DesktopState     string
+	DesktopChallenge string
 }
 
 type Project struct {

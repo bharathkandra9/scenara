@@ -67,6 +67,8 @@ type Config struct {
 	Scopes []string
 	// SessionTTL is how long a sign-in lasts.
 	SessionTTL time.Duration
+	// DesktopSessionTTL is how long a desktop app stays signed in.
+	DesktopSessionTTL time.Duration
 	// LoginTTL is how long a person has to finish signing in at the provider.
 	LoginTTL time.Duration
 	// RequireVerifiedEmail refuses accounts whose email the provider has
@@ -102,8 +104,8 @@ func (c Config) validate() error {
 	if !slices.Contains(c.Scopes, oidc.ScopeOpenID) || !slices.Contains(c.Scopes, "email") {
 		problems = append(problems, `Scopes must include "openid" and "email"`)
 	}
-	if c.SessionTTL <= 0 || c.LoginTTL <= 0 {
-		problems = append(problems, "SessionTTL and LoginTTL must be positive")
+	if c.SessionTTL <= 0 || c.LoginTTL <= 0 || c.DesktopSessionTTL <= 0 {
+		problems = append(problems, "SessionTTL, DesktopSessionTTL and LoginTTL must be positive")
 	}
 	if c.HTTPClient == nil || c.HTTPClient.Timeout <= 0 {
 		problems = append(problems, "HTTPClient with a timeout is required")
@@ -243,11 +245,15 @@ func UserFrom(ctx context.Context) (User, bool) {
 // SessionUser returns the user of the request's session cookie, if it has
 // a valid one.
 func (s *Service) SessionUser(r *http.Request) (User, bool, error) {
-	cookie, err := r.Cookie(s.sessionCookieName())
-	if err != nil || cookie.Value == "" {
-		return User{}, false, nil // no cookie: nobody is signed in
+	token, ok := bearerToken(r) // the desktop app
+	if !ok {
+		cookie, err := r.Cookie(s.sessionCookieName())
+		if err != nil || cookie.Value == "" {
+			return User{}, false, nil // no cookie: nobody is signed in
+		}
+		token = cookie.Value
 	}
-	user, err := s.store.SessionUser(r.Context(), hash(cookie.Value), s.cfg.Now())
+	user, err := s.store.SessionUser(r.Context(), hash(token), s.cfg.Now())
 	if errors.Is(err, ErrNotFound) {
 		return User{}, false, nil
 	}

@@ -101,14 +101,18 @@ func TestWorkspaceErrorStatuses(t *testing.T) {
 
 func TestAllowsAnonymous(t *testing.T) {
 	for target, want := range map[string]bool{
-		"GET /api/v1/health":                    true,
-		"GET /api/v1/me":                        true,
-		"GET /api/v1/format-specs/screenplay/1": true,
-		"GET /api/v1/projects":                  false,
-		"POST /api/v1/me":                       false,
-		"POST /api/v1/screenplay/paginate":      false,
-		"GET /api/v1/healthz":                   false,
-		"GET /":                                 false,
+		"GET /api/v1/health":                       true,
+		"GET /api/v1/me":                           true,
+		"GET /api/v1/format-specs/screenplay/1":    true,
+		"POST /api/v1/screenplay/statistics":       true,
+		"POST /api/v1/interchange/fountain/import": true,
+		"POST /api/v1/interchange/fountain/export": true,
+		"GET /api/v1/screenplay/statistics":        false,
+		"GET /api/v1/projects":                     false,
+		"POST /api/v1/me":                          false,
+		"POST /api/v1/screenplay/paginate":         false,
+		"GET /api/v1/healthz":                      false,
+		"GET /":                                    false,
 	} {
 		var method, path string
 		fmt.Sscan(target, &method, &path)

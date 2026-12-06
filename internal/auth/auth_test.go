@@ -23,14 +23,36 @@ import (
 // a real database in its own package.
 type memStore struct {
 	mu       sync.Mutex
-	users    map[string]User     // by subject
-	sessions map[string]Session  // by token hash
-	logins   map[string]Login    // by state hash
+	users    map[string]User    // by subject
+	sessions map[string]Session // by token hash
+	logins   map[string]Login   // by state hash
+	grants   map[string]DesktopGrant
 	subjects map[string]Identity // by subject, for checks
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[string]User{}, sessions: map[string]Session{}, logins: map[string]Login{}, subjects: map[string]Identity{}}
+	return &memStore{
+		users: map[string]User{}, sessions: map[string]Session{}, logins: map[string]Login{},
+		grants: map[string]DesktopGrant{}, subjects: map[string]Identity{},
+	}
+}
+
+func (m *memStore) CreateDesktopGrant(_ context.Context, g DesktopGrant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.grants[string(g.CodeHash)] = g
+	return nil
+}
+
+func (m *memStore) TakeDesktopGrant(_ context.Context, codeHash []byte, now time.Time) (DesktopGrant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.grants[string(codeHash)]
+	delete(m.grants, string(codeHash))
+	if !ok || !g.ExpiresAt.After(now) {
+		return DesktopGrant{}, ErrNotFound
+	}
+	return g, nil
 }
 
 func (m *memStore) UpsertUser(_ context.Context, id Identity, _ time.Time) (User, error) {
@@ -147,7 +169,7 @@ func newSite(t *testing.T, edit func(*Config)) *site {
 	cfg := Config{
 		PublicURL: public, Issuer: issuer, ClientID: "scenara", ClientSecret: "secret",
 		Scopes: []string{"openid", "email", "profile"}, SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
-		RequireVerifiedEmail: true, HTTPClient: &http.Client{Timeout: 5 * time.Second},
+		DesktopSessionTTL: 24 * time.Hour, RequireVerifiedEmail: true, HTTPClient: &http.Client{Timeout: 5 * time.Second},
 		Now: func() time.Time { return s.now },
 	}
 	if edit != nil {
@@ -543,7 +565,7 @@ func TestConfigIsValidated(t *testing.T) {
 	public, _ := url.Parse("https://scenara.example")
 	valid := Config{
 		PublicURL: public, Issuer: "https://idp", ClientID: "c", ClientSecret: "s",
-		Scopes: []string{"openid", "email"}, SessionTTL: time.Hour, LoginTTL: time.Minute,
+		Scopes: []string{"openid", "email"}, SessionTTL: time.Hour, LoginTTL: time.Minute, DesktopSessionTTL: time.Hour,
 		HTTPClient: &http.Client{Timeout: time.Second}, Now: time.Now,
 	}
 	if err := valid.validate(); err != nil {

@@ -1,4 +1,4 @@
-import { ArrowUpDown, Ellipsis, FolderOpen, FolderPlus, Pencil, Search, Trash, Users, X } from "lucide-react";
+import { ArrowUpDown, Cloud, CloudDownload, Ellipsis, FolderOpen, FolderPlus, Pencil, Search, Trash, Users, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Project } from "../../api/client";
@@ -14,7 +14,8 @@ import { Select } from "../components/Select";
 import { useToast } from "../components/Toast";
 import { NameDialog } from "../dialogs/NameDialog";
 import { roleLabels } from "../dialogs/ShareDialog";
-import { errorMessage } from "../useAsync";
+import { addToThisComputer, notOnThisComputer, removeFromThisComputer } from "../../sync/desktopSync";
+import { errorMessage, useAsync } from "../useAsync";
 
 type Scope = "all" | "mine" | "shared";
 type Sort = "recent" | "name";
@@ -33,7 +34,8 @@ export function visibleProjects(projects: Project[], query: string, scope: Scope
 }
 
 export function ProjectsPage() {
-  const { api, projects, refreshProjects, accounts } = useApp();
+  const { api, projects, refreshProjects, accounts, desktop } = useApp();
+  const synced = (p: Project) => !!desktop?.links.projects[p.id];
   const navigate = useNavigate();
   const toast = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -121,9 +123,10 @@ export function ProjectsPage() {
           )}
           {list.length > 0 && (
             <div className="card-grid">
-              {list.map((p) => <ProjectCard key={p.id} project={p} accounts={accounts} onRename={() => setRenaming(p)} onDelete={() => setDeleting(p)} />)}
+              {list.map((p) => <ProjectCard key={p.id} project={p} accounts={accounts} synced={synced(p)} onRename={() => setRenaming(p)} onDelete={() => setDeleting(p)} />)}
             </div>
           )}
+          {desktop?.signedIn && projects.status === "ready" && <AccountProjects />}
         </div>
       </div>
 
@@ -137,14 +140,17 @@ export function ProjectsPage() {
           toast.success("Project renamed");
         }} />
       <ConfirmDialog open={deleting !== undefined} onOpenChange={(o) => !o && setDeleting(undefined)}
-        title={`Delete “${deleting?.title ?? ""}”?`}
-        description="This permanently deletes the project, every screenplay in it and their history, for everyone it is shared with. This cannot be undone."
-        confirmLabel="Delete project"
+        title={deleting && synced(deleting) ? `Remove “${deleting.title}” from this computer?` : `Delete “${deleting?.title ?? ""}”?`}
+        description={deleting && synced(deleting)
+          ? "It stops syncing and is removed from this computer. The copy in your account stays, for you and everyone it is shared with."
+          : `This permanently deletes the project, every screenplay in it and their history${accounts ? ", for everyone it is shared with" : ""}. This cannot be undone.`}
+        confirmLabel={deleting && synced(deleting) ? "Remove from this computer" : "Delete project"}
         onConfirm={async () => {
           try {
-            await api.deleteProject(deleting!.id);
+            await removeFromThisComputer(api, desktop?.client, desktop?.links, deleting!.id);
+            await desktop?.refresh();
             refreshProjects();
-            toast.success("Project deleted");
+            toast.success(synced(deleting!) ? "Removed from this computer" : "Project deleted");
           } catch (e) {
             toast.error("The project was not deleted", errorMessage(e));
             throw e;
@@ -157,11 +163,12 @@ export function ProjectsPage() {
 interface ProjectCardProps {
   project: Project;
   accounts: boolean;
+  synced: boolean;
   onRename: () => void;
   onDelete: () => void;
 }
 
-function ProjectCard({ project: p, accounts, onRename, onDelete }: ProjectCardProps) {
+function ProjectCard({ project: p, accounts, synced, onRename, onDelete }: ProjectCardProps) {
   const navigate = useNavigate();
   const role = p.role ?? "owner";
   const owner = role === "owner";
@@ -181,7 +188,68 @@ function ProjectCard({ project: p, accounts, onRename, onDelete }: ProjectCardPr
       <div className="card-meta">
         <span title={fullTime(p.updatedAt)}>Edited {relativeTime(p.updatedAt)}</span>
         {accounts && !owner && <Badge tone="accent"><Users size={12} aria-hidden />{roleLabels[role]}</Badge>}
+        {synced && <Badge><Cloud size={12} aria-hidden />Synced</Badge>}
       </div>
     </article>
+  );
+}
+
+/** On the desktop: projects in the account that are not on this computer yet. */
+function AccountProjects() {
+  const { api, desktop, refreshProjects } = useApp();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [adding, setAdding] = useState<string>();
+  const [remote, reload] = useAsync(
+    async () => (desktop ? notOnThisComputer(await desktop.client.remote.listProjects(), desktop.links) : []),
+    [desktop?.client, desktop?.links],
+  );
+  if (!desktop || remote.status === "loading") return null;
+  if (remote.status === "failed") {
+    return <LoadError message={`Projects in your account could not be loaded. ${errorMessage(remote.error)}`} onRetry={reload} />;
+  }
+  if (remote.value.length === 0) return null;
+
+  const add = async (p: Project) => {
+    setAdding(p.id);
+    try {
+      const id = await addToThisComputer(api, desktop.client, p);
+      await desktop.refresh();
+      refreshProjects();
+      toast.success(`“${p.title}” is on this computer`, "It stays in sync with your account.");
+      navigate(projectPath(id));
+    } catch (e) {
+      toast.error("The project could not be added", errorMessage(e));
+    } finally {
+      setAdding(undefined);
+    }
+  };
+
+  return (
+    <section className="account-projects" aria-labelledby="account-projects-title">
+      <h2 id="account-projects-title">In your account</h2>
+      <p>Projects you or others keep in your account. Add one to work on it here; it stays in sync.</p>
+      <div className="table-wrap">
+        <table className="table">
+          <tbody>
+            {remote.value.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <span className="doc-link">
+                    <span className="project-icon" style={{ background: colorFor(p.id), width: "1.75rem", height: "1.75rem", fontSize: "var(--text-xs)" }} aria-hidden>{initials(p.title)}</span>
+                    <span>{p.title}</span>
+                    {p.role && p.role !== "owner" && <Badge tone="accent"><Users size={12} aria-hidden />{roleLabels[p.role]}</Badge>}
+                  </span>
+                </td>
+                <td className="col-date" title={fullTime(p.updatedAt)}>{relativeTime(p.updatedAt)}</td>
+                <td className="col-actions" style={{ width: "auto" }}>
+                  <Button size="sm" icon={CloudDownload} busy={adding === p.id} disabled={adding !== undefined} onClick={() => void add(p)}>Add to this computer</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
