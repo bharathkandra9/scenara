@@ -3,6 +3,7 @@ import { ToggleGroup } from "radix-ui";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { CharacterProfiles } from "../../story/CharacterProfiles";
+import { OutlineBoard } from "../../story/OutlineBoard";
 import { storyFields } from "../../story/schema";
 import { StoryFieldEditor } from "../../story/StoryFieldEditor";
 import { useApp } from "../app/context";
@@ -15,7 +16,7 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { LiveState, SaveState } from "../workspace/indicators";
 import { SyncWarnings, useLiveUpdates, type Session, type SessionStatus } from "../workspace/session";
 
-/** A story document: the logline, synopsis and characters behind a project's screenplays. */
+/** A story document: the logline, synopsis, outline and characters behind a project's screenplays. */
 export function StoryWorkspace({ session, state }: { session: Session; state: SessionStatus }) {
   const { api, accounts, desktop, refreshProjects } = useApp();
   const navigate = useNavigate();
@@ -29,10 +30,16 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
   const projectPath = `/projects/${encodeURIComponent(project.id)}`;
   // The view and character live in the address, so a profile can be linked to.
   const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "characters" ? "characters" : "overview";
+  const requested = params.get("view");
+  const view = requested === "characters" || requested === "outline" ? requested : "overview";
   const character = params.get("character") ?? undefined;
-  const show = (next: { view: string; character?: string | undefined }) =>
-    setParams(next.view === "overview" ? {} : { view: next.view, ...(next.character ? { character: next.character } : {}) }, { replace: true });
+  const card = params.get("card") ?? undefined;
+  const show = (next: { view: string; character?: string | undefined; card?: string | undefined }) =>
+    setParams(next.view === "overview" ? {} : {
+      view: next.view,
+      ...(next.character ? { character: next.character } : {}),
+      ...(next.card ? { card: next.card } : {}),
+    }, { replace: true });
 
   return (
     <>
@@ -51,6 +58,7 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
         <ToggleGroup.Root type="single" className="segmented" value={view} aria-label="Section"
           onValueChange={(v) => v && show({ view: v })}>
           <ToggleGroup.Item value="overview">Overview</ToggleGroup.Item>
+          <ToggleGroup.Item value="outline">Outline</ToggleGroup.Item>
           <ToggleGroup.Item value="characters">Characters</ToggleGroup.Item>
         </ToggleGroup.Root>
         <div className="editor-bar-end" />
@@ -67,6 +75,9 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
             <StoryFieldEditor doc={sync.doc} fragment={storyFields.synopsis} label="Synopsis" editable={editable}
               hint="What happens, from beginning to end, in a page or two. Press Enter for a new paragraph." />
           </article>
+        ) : view === "outline" ? (
+          <OutlineBoard doc={sync.doc} projectId={project.id} editable={editable} selected={card}
+            onSelect={(id) => show({ view: "outline", card: id })} />
         ) : (
           <CharacterProfiles doc={sync.doc} projectId={project.id} editable={editable} selected={character}
             onSelect={(name) => show({ view: "characters", character: name })} />
