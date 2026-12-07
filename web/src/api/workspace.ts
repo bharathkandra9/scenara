@@ -12,8 +12,8 @@ export type WorkspaceApi = Pick<
   | "listProjects" | "createProject" | "getProject" | "renameProject" | "deleteProject"
   | "listDocuments" | "createDocument" | "getDocument" | "renameDocument" | "deleteDocument"
   | "getSyncState" | "appendUpdate" | "compact" | "putProjection"
-  | "importFountain" | "exportFountain" | "statistics"
+  | "importFountain" | "exportFountain" | "importFdx" | "exportFdx" | "statistics"
 >;
 
 /** The stateless conversions, which the browser workspace borrows from the server. */
-export type Conversions = Pick<ApiClient, "importFountain" | "exportFountain" | "statistics">;
+export type Conversions = Pick<ApiClient, "importFountain" | "exportFountain" | "importFdx" | "exportFdx" | "statistics">;

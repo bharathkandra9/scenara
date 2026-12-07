@@ -61,7 +61,8 @@ Your projects stay on your computer, in this folder:
 - **Linux:** `~/.local/share/app.scenara.desktop`
 
 To back up everything, copy that folder. You can also export any
-screenplay as a Fountain file, which most screenwriting apps can open.
+screenplay as a PDF, a Final Draft file (.fdx) or a Fountain file, and
+import Final Draft and Fountain files.
 
 ## For developers
 

@@ -106,6 +106,8 @@ var anonymousRoutes = func() *http.ServeMux {
 		"POST /api/v1/screenplay/statistics",
 		"POST /api/v1/interchange/fountain/import",
 		"POST /api/v1/interchange/fountain/export",
+		"POST /api/v1/interchange/fdx/import",
+		"POST /api/v1/interchange/fdx/export",
 	} {
 		mux.Handle(pattern, http.NotFoundHandler())
 	}

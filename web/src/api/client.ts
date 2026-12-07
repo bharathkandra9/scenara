@@ -142,6 +142,14 @@ export class ApiClient {
     return (await this.json<{ text: string }>("POST", "/api/v1/interchange/fountain/export", { screenplay })).text;
   }
 
+  async importFdx(text: string): Promise<Screenplay> {
+    return (await this.json<{ screenplay: Screenplay }>("POST", "/api/v1/interchange/fdx/import", { text })).screenplay;
+  }
+
+  async exportFdx(screenplay: Screenplay): Promise<string> {
+    return (await this.json<{ text: string }>("POST", "/api/v1/interchange/fdx/export", { screenplay })).text;
+  }
+
   statistics(screenplay: Screenplay): Promise<Statistics> {
     return this.json("POST", "/api/v1/screenplay/statistics", { screenplay });
   }

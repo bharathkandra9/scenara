@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/bharathkandra9/scenara/internal/interchange/fdx"
 	"github.com/bharathkandra9/scenara/internal/interchange/fountain"
 	"github.com/bharathkandra9/scenara/internal/screenplay"
 	"github.com/bharathkandra9/scenara/spec"
@@ -41,6 +42,7 @@ type scenesResponse struct {
 	Scenes []screenplay.Scene `json:"scenes"`
 }
 
+// The Fountain types also serve Final Draft: both formats travel as text.
 type fountainImportRequest struct {
 	Text *string `json:"text"`
 }
@@ -158,6 +160,40 @@ func (a *api) exportFountain(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, r, a.logger, http.StatusOK, fountainExportResponse{Text: fountain.Format(s)})
+	return nil
+}
+
+func (a *api) importFDX(w http.ResponseWriter, r *http.Request) error {
+	var req fountainImportRequest
+	if err := decodeJSON(r, &req); err != nil {
+		return err
+	}
+	if req.Text == nil {
+		return badRequest(codeInvalidRequest, `"text" is required`, nil)
+	}
+	s, err := fdx.Parse([]byte(*req.Text))
+	if err != nil {
+		return badRequest(codeInvalidFDX, "text is not a Final Draft document", err)
+	}
+	s.Elements = nonNil(s.Elements)
+	writeJSON(w, r, a.logger, http.StatusOK, screenplayResponse{Screenplay: s})
+	return nil
+}
+
+func (a *api) exportFDX(w http.ResponseWriter, r *http.Request) error {
+	var req fountainExportRequest
+	if err := decodeJSON(r, &req); err != nil {
+		return err
+	}
+	s, err := validScreenplay(req.Screenplay)
+	if err != nil {
+		return err
+	}
+	text, err := fdx.Format(s)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, r, a.logger, http.StatusOK, fountainExportResponse{Text: text})
 	return nil
 }
 

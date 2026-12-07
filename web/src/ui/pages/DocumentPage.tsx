@@ -32,7 +32,7 @@ import type { SearchQuery, SearchStatus } from "../../editor/search";
 import type { DualState } from "../../editor/behaviour";
 import { isNotFound } from "./errors";
 import { NotFoundPage } from "./NotFoundPage";
-import { fountainFilter } from "./ProjectPage";
+import { fdxFilter, fountainFilter } from "./ProjectPage";
 
 const pdfFilter = { name: "PDF document", extensions: ["pdf"] };
 
@@ -363,13 +363,15 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
     }
   };
 
-  const exportFountain = async () => {
+  const exportText = async (format: "fountain" | "fdx") => {
     setExporting(true);
     try {
       const titlePage = readTitlePage(sync.doc);
-      const text = await api.exportFountain(titlePage.length > 0 ? { titlePage, elements } : { elements });
-      const saved = await platform.saveTextFile(`${meta.title}.fountain`, fountainFilter, text);
-      if (saved) toast.success("Exported", `${meta.title}.fountain`);
+      const screenplay = titlePage.length > 0 ? { titlePage, elements } : { elements };
+      const text = await (format === "fdx" ? api.exportFdx(screenplay) : api.exportFountain(screenplay));
+      const name = `${meta.title}.${format}`;
+      const saved = await platform.saveTextFile(name, format === "fdx" ? fdxFilter : fountainFilter, text);
+      if (saved) toast.success("Exported", name);
     } catch (e) {
       toast.error("The screenplay could not be exported", errorMessage(e));
     } finally {
@@ -387,7 +389,8 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}><span className="label-wide">Share</span></Button>}
         <Menu trigger={<Button icon={Download} busy={exporting}><span className="label-wide">Export</span></Button>} label="Export">
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>PDF</MenuItem>
-          <MenuItem icon={Download} onSelect={() => void exportFountain()}>Fountain</MenuItem>
+          <MenuItem icon={Download} onSelect={() => void exportText("fdx")}>Final Draft (.fdx)</MenuItem>
+          <MenuItem icon={Download} onSelect={() => void exportText("fountain")}>Fountain</MenuItem>
         </Menu>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
@@ -395,7 +398,8 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
           <MenuItem icon={SearchIcon} onSelect={openFind} keys={findKeys}>{readOnly ? "Find" : "Find and replace"}</MenuItem>
           <MenuSeparator />
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>Export as PDF</MenuItem>
-          <MenuItem icon={Download} onSelect={() => void exportFountain()}>Export as Fountain</MenuItem>
+          <MenuItem icon={Download} onSelect={() => void exportText("fdx")}>Export as Final Draft</MenuItem>
+          <MenuItem icon={Download} onSelect={() => void exportText("fountain")}>Export as Fountain</MenuItem>
           <MenuSeparator />
           <MenuItem icon={ListTree} onSelect={toggleScenes} keys={[modKey, "\\"]}>{scenesOpen ? "Hide scenes and characters" : "Show scenes and characters"}</MenuItem>
           <MenuItem icon={Keyboard} onSelect={showShortcuts} keys={["?"]}>Keyboard shortcuts</MenuItem>

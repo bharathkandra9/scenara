@@ -243,6 +243,41 @@ func TestFountainImportRejectsBinary(t *testing.T) {
 	}
 }
 
+func TestFDXRoundTrip(t *testing.T) {
+	h := newTestAPI(t, Options{})
+	screenplay := `{"screenplay":{"elements":[` +
+		`{"type":"scene_heading","text":"INT. BOOTH - NIGHT","sceneNumber":"4"},` +
+		`{"type":"character","text":"MAYA"},{"type":"dialogue","text":"Late."},` +
+		`{"type":"character","text":"BEN","dual":true},{"type":"dialogue","text":"On time."}]}}`
+	exported := do(t, h, http.MethodPost, "/api/v1/interchange/fdx/export", screenplay)
+	if exported.status != http.StatusOK {
+		t.Fatalf("export status %d: %s", exported.status, exported.body)
+	}
+	text := decode[fountainExportResponse](t, exported).Text
+	if !strings.Contains(text, "<DualDialogue>") {
+		t.Errorf("export lost the dual dialogue:\n%s", text)
+	}
+	body, err := json.Marshal(fountainImportRequest{Text: &text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := do(t, h, http.MethodPost, "/api/v1/interchange/fdx/import", string(body))
+	if imported.status != http.StatusOK {
+		t.Fatalf("import status %d: %s", imported.status, imported.body)
+	}
+	got := decode[screenplayResponse](t, imported).Screenplay.Elements
+	if len(got) != 5 || got[0].SceneNumber != "4" || !got[3].Dual {
+		t.Errorf("elements = %+v", got)
+	}
+}
+
+func TestFDXImportRejectsOtherText(t *testing.T) {
+	r := do(t, newTestAPI(t, Options{}), http.MethodPost, "/api/v1/interchange/fdx/import", `{"text":"INT. BOOTH - NIGHT"}`)
+	if r.status != http.StatusBadRequest || errorCode(t, r) != codeInvalidFDX {
+		t.Errorf("status %d: %s", r.status, r.body)
+	}
+}
+
 func TestRequestValidation(t *testing.T) {
 	h := newTestAPI(t, Options{MaxBodyBytes: 256})
 	tests := []struct {

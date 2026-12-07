@@ -99,6 +99,8 @@ var routes = []route{
 	{http.MethodPost, "/api/v1/screenplay/scenes", (*api).scenes},
 	{http.MethodPost, "/api/v1/interchange/fountain/import", (*api).importFountain},
 	{http.MethodPost, "/api/v1/interchange/fountain/export", (*api).exportFountain},
+	{http.MethodPost, "/api/v1/interchange/fdx/import", (*api).importFDX},
+	{http.MethodPost, "/api/v1/interchange/fdx/export", (*api).exportFDX},
 
 	{http.MethodGet, "/api/v1/projects", (*api).listProjects},
 	{http.MethodPost, "/api/v1/projects", (*api).createProject},
