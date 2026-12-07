@@ -444,7 +444,9 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
   border-left: 1px solid var(--border); background: var(--bg-surface);
 }
 .breakdown-head { flex: none; display: flex; justify-content: center; padding: var(--space-3); border-bottom: 1px solid var(--border); }
-.breakdown-sheet { flex: 1; overflow: auto; padding: var(--space-4); display: grid; gap: var(--space-4); align-content: start; }
+/* Scrolling lists of cards. Rows take their content's height: cards that
+   clip their corners (overflow: hidden) would otherwise be squeezed to fit. */
+.breakdown-sheet { flex: 1; overflow: auto; padding: var(--space-4); display: grid; gap: var(--space-4); align-content: start; grid-auto-rows: max-content; }
 .breakdown-sheet h2 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .breakdown-number { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--fg-subtle); text-transform: uppercase; letter-spacing: 0.04em; }
 .breakdown-facts { display: grid; grid-template-columns: repeat(4, auto); gap: var(--space-3); margin: var(--space-3) 0 0; }
@@ -471,7 +473,7 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
 /* Shooting schedule: a stripboard. Strip colours follow the usual
    convention: interior day white, exterior day yellow, interior night
    blue, exterior night green. */
-.schedule { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; }
+.schedule { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; grid-auto-rows: max-content; }
 .schedule > * { width: 100%; max-width: 56rem; margin: 0 auto; }
 .schedule-toolbar { display: flex; align-items: center; gap: var(--space-3); }
 .schedule-summary { margin-left: auto; font-size: var(--text-sm); color: var(--fg-subtle); }
@@ -549,7 +551,7 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
 }
 
 /* Budget. */
-.budget { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; }
+.budget { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; grid-auto-rows: max-content; }
 .budget > * { width: 100%; max-width: 60rem; margin: 0 auto; }
 .budget-toolbar { display: flex; align-items: center; gap: var(--space-2); }
 .budget-toolbar > :first-child { width: 6.5rem; margin-right: auto; }
@@ -601,7 +603,7 @@ input.budget-account-name:focus { outline: none; border-color: var(--accent); bo
 }
 
 /* Shot list. */
-.shots { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-4); align-content: start; }
+.shots { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-4); align-content: start; grid-auto-rows: max-content; }
 .shots > * { width: 100%; max-width: 72rem; margin: 0 auto; }
 .shots-toolbar { display: flex; align-items: center; gap: var(--space-4); }
 .shots-summary { margin-right: auto; font-size: var(--text-sm); color: var(--fg-muted); }
@@ -635,7 +637,7 @@ input.budget-account-name:focus { outline: none; border-color: var(--accent); bo
 }
 
 /* Storyboard. */
-.storyboard { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-4); align-content: start; }
+.storyboard { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-4); align-content: start; grid-auto-rows: max-content; }
 .storyboard > * { width: 100%; max-width: 80rem; margin: 0 auto; }
 .storyboard-notice { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); font-size: var(--text-sm); color: var(--fg-muted); }
 .storyboard .scenes-empty { display: grid; justify-items: center; gap: var(--space-3); }
