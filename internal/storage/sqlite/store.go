@@ -52,23 +52,28 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	if opts.BusyTimeout <= 0 {
 		return nil, errors.New("sqlite: BusyTimeout must be positive")
 	}
-	db, err := sql.Open("sqlite", dsn(opts))
+	if err := migrate(ctx, opts); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn(opts, true))
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
-	}
-	if err := migrate(ctx, db); err != nil {
-		return nil, errors.Join(err, db.Close())
 	}
 	return &Store{db: db, q: sqlcgen.New(db)}, nil
 }
 
 // dsn builds the connection URI. The pragmas apply to every pooled
-// connection: foreign keys on (for cascading deletes), WAL so reads do not
-// block the writer, and immediate write transactions so two writers queue
-// on the busy timeout instead of failing when both try to upgrade a lock.
-func dsn(opts Options) string {
+// connection: foreign keys on (for cascading deletes) except while
+// migrating, WAL so reads do not block the writer, and immediate write
+// transactions so two writers queue on the busy timeout instead of failing
+// when both try to upgrade a lock.
+func dsn(opts Options, foreignKeys bool) string {
 	q := url.Values{}
-	q.Add("_pragma", "foreign_keys(1)")
+	if foreignKeys {
+		q.Add("_pragma", "foreign_keys(1)")
+	} else {
+		q.Add("_pragma", "foreign_keys(0)")
+	}
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "busy_timeout("+strconv.FormatInt(opts.BusyTimeout.Milliseconds(), 10)+")")
@@ -80,7 +85,24 @@ func dsn(opts Options) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+// migrate brings the schema up to date on its own connection, with foreign
+// keys off: SQLite changes a table's constraints by rebuilding it, and with
+// foreign keys on, dropping the old table would cascade to every row that
+// refers to it. Afterwards every reference must still resolve.
+func migrate(ctx context.Context, opts Options) (err error) {
+	db, err := sql.Open("sqlite", dsn(opts, false))
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	// One connection, so the pragma holds for every statement.
+	db.SetMaxOpenConns(1)
+	return migrateTo(ctx, db, 0)
+}
+
+// migrateTo applies migrations up to version, or all of them for 0, then
+// checks the foreign keys.
+func migrateTo(ctx context.Context, db *sql.DB, version int64) error {
 	migrations, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
 		return fmt.Errorf("migrations: %w", err)
@@ -89,8 +111,28 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if version == 0 {
+		_, err = provider.Up(ctx)
+	} else {
+		_, err = provider.UpTo(ctx, version)
+	}
+	if err != nil {
 		return fmt.Errorf("migrate database: %w", err)
+	}
+	return checkForeignKeys(ctx, db)
+}
+
+func checkForeignKeys(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("check foreign keys: %w", err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return errors.New("migrate database: a row refers to one that does not exist")
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("check foreign keys: %w", err)
 	}
 	return nil
 }

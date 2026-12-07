@@ -1,4 +1,4 @@
-import { ApiError, toBase64, type DocumentMeta, type Me, type Project, type SyncState } from "../api/client";
+import { ApiError, toBase64, type DocumentKind, type DocumentMeta, type Me, type Project, type SyncState } from "../api/client";
 import type { Conversions, WorkspaceApi } from "../api/workspace";
 import type { BrowserStore, StoredDocument, StoredProject } from "./browserStore";
 
@@ -14,7 +14,7 @@ function toProject(p: StoredProject): Project {
 }
 
 function toDocument(d: StoredDocument): DocumentMeta {
-  return { id: d.id, projectId: d.projectId, kind: "screenplay", title: d.title, createdAt: d.createdAt, updatedAt: d.updatedAt };
+  return { id: d.id, projectId: d.projectId, kind: d.kind ?? "screenplay", title: d.title, createdAt: d.createdAt, updatedAt: d.updatedAt };
 }
 
 function checkTitle(title: string): string {
@@ -72,10 +72,10 @@ export class BrowserWorkspace implements WorkspaceApi {
     return docs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(toDocument);
   }
 
-  async createDocument(projectId: string, title: string): Promise<DocumentMeta> {
+  async createDocument(projectId: string, title: string, kind: DocumentKind = "screenplay"): Promise<DocumentMeta> {
     const project = await this.project(projectId);
     const at = this.now().toISOString();
-    const d: StoredDocument = { id: crypto.randomUUID(), projectId, title: checkTitle(title), createdAt: at, updatedAt: at };
+    const d: StoredDocument = { id: crypto.randomUUID(), projectId, kind, title: checkTitle(title), createdAt: at, updatedAt: at };
     await this.store.putDocument(d);
     await this.store.putProject({ ...project, updatedAt: at });
     return toDocument(d);

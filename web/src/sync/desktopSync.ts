@@ -121,7 +121,7 @@ export async function reconcileProject(
       await local.deleteDocument(doc.id); // deleted on the server
       links = await sync.unlink("documents", doc.id);
     } else {
-      const created = await remote.createDocument(remoteProjectId, doc.title);
+      const created = await remote.createDocument(remoteProjectId, doc.title, doc.kind);
       links = await sync.link("documents", doc.id, created.id);
       linkedRemote.add(created.id);
       await copyContent(local, doc.id, remote, created.id);
@@ -129,7 +129,7 @@ export async function reconcileProject(
   }
   for (const doc of remoteDocs) {
     if (linkedRemote.has(doc.id)) continue;
-    const created = await local.createDocument(localProjectId, doc.title);
+    const created = await local.createDocument(localProjectId, doc.title, doc.kind);
     links = await sync.link("documents", created.id, doc.id);
     await copyContent(remote, doc.id, local, created.id);
   }

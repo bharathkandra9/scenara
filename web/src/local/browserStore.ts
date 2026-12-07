@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { DocumentKind } from "../api/client";
 
 // Storage for the browser workspace: projects, documents and each
 // document's content as one merged Yjs update, in IndexedDB. MemoryStore
@@ -16,6 +17,8 @@ export interface StoredProject {
 export interface StoredDocument {
   id: string;
   projectId: string;
+  /** Missing on documents stored before there were other kinds: screenplays. */
+  kind?: DocumentKind;
   title: string;
   createdAt: string;
   updatedAt: string;
