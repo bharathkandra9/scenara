@@ -1,4 +1,4 @@
-import { CalendarDays, ClipboardList, Wallet, Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2, Tag as TagIcon, X } from "lucide-react";
+import { CalendarDays, Camera, Clapperboard, ClipboardList, Wallet, Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2, Tag as TagIcon, X } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -12,6 +12,7 @@ import { BreakdownPanel } from "../../production/BreakdownPanel";
 import { elementKeys } from "../../production/schedule";
 import { ScheduleBoard } from "../../production/ScheduleBoard";
 import { BudgetView } from "../../production/BudgetView";
+import { ShotListView } from "../../board/ShotListView";
 import { useDocVersion } from "../../story/useDocVersion";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../../sync/documentSync";
 import { useApp } from "../app/context";
@@ -184,9 +185,12 @@ function initialScenesOpen(): boolean {
   }
 }
 
-type Mode = "write" | "breakdown" | "schedule" | "budget" | "pages";
+type Mode = "write" | "breakdown" | "schedule" | "budget" | "shots" | "pages";
 /** Modes that show something other than the script, with the editor kept behind them. */
-const boardModes: readonly Mode[] = ["schedule", "budget"];
+const fullModes: readonly Mode[] = ["schedule", "budget", "shots"];
+/** The view bar groups the tools: Write, Production (breakdown, schedule, budget), Board (shots), Pages. */
+type ModeGroup = "write" | "production" | "board" | "pages";
+const groupOf = (m: Mode): ModeGroup => (m === "write" || m === "pages" ? m : m === "shots" ? "board" : "production");
 
 interface WorkspaceProps {
   session: Session;
@@ -204,6 +208,13 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const editorRef = useRef<EditorHandle>(null);
   const deskRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>("write");
+  // Each group reopens on the tool last used in it.
+  const [lastTool, setLastTool] = useState<{ production: Mode; board: Mode }>({ production: "breakdown", board: "shots" });
+  useEffect(() => {
+    const group = groupOf(mode);
+    if (group === "production" || group === "board") setLastTool((t) => (t[group] === mode ? t : { ...t, [group]: mode }));
+  }, [mode]);
+  const showGroup = (group: ModeGroup) => setMode(group === "production" || group === "board" ? lastTool[group] : group);
   useFitPage(deskRef, mode);
   const projectionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -239,7 +250,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [searchStatus, setSearchStatus] = useState<SearchStatus>({ count: 0, current: -1 });
   const [dual, setDual] = useState<DualState>({ inSpeech: false, on: false, available: false });
   const openFind = useCallback(() => {
-    setMode((m) => (m === "pages" || boardModes.includes(m) ? "write" : m));
+    setMode((m) => (m === "pages" || fullModes.includes(m) ? "write" : m));
     setFocusMode(false); // the find bar is part of what focus mode hides
     // From the editor, start from its selection; from the bar itself, keep
     // what is being searched for.
@@ -302,10 +313,10 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [selection, setSelection] = useState<EditorSelection>(null);
   const docVersion = useDocVersion(sync.doc);
   const breakdown = mode === "breakdown";
-  const production = breakdown || boardModes.includes(mode);
+  const production = breakdown || fullModes.includes(mode);
   // docVersion is what tells these to read the document again.
   const tags = useMemo(() => (production ? readTags(sync.doc) : []), [production, sync.doc, docVersion]);
-  const keys = useMemo(() => (boardModes.includes(mode) ? elementKeys(sync.doc) : []), [mode, sync.doc, docVersion]);
+  const keys = useMemo(() => (fullModes.includes(mode) ? elementKeys(sync.doc) : []), [mode, sync.doc, docVersion]);
   const breakdownScenes = useMemo(
     () => (production ? sceneBreakdowns(elements, tags, pages, rules.page.linesPerPage) : []),
     [production, elements, tags, pages, rules],
@@ -342,7 +353,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   }, [readOnly, sync, rules]);
 
   const reveal = (index: number) => {
-    if (mode === "pages" || boardModes.includes(mode)) setMode("write");
+    if (mode === "pages" || fullModes.includes(mode)) setMode("write");
     // Let the editor become visible before scrolling to it.
     requestAnimationFrame(() => editorRef.current?.revealElement(index));
   };
@@ -427,6 +438,14 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         <div className="workspace-main">
           <div className="editor-bar">
             <div className="editor-bar-start">
+            {groupOf(mode) === "production" && (
+              <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="Production tool"
+                onValueChange={(v) => v && setMode(v as Mode)}>
+                <ToggleGroup.Item value="breakdown"><ClipboardList size={13} aria-hidden />Breakdown</ToggleGroup.Item>
+                <ToggleGroup.Item value="schedule"><CalendarDays size={13} aria-hidden />Schedule</ToggleGroup.Item>
+                <ToggleGroup.Item value="budget"><Wallet size={13} aria-hidden />Budget</ToggleGroup.Item>
+              </ToggleGroup.Root>
+            )}
             {!scenesOpen && <IconButton icon={ListTree} label="Show scenes and characters" keys={[modKey, "\\"]} size="sm" onClick={toggleScenes} />}
             {mode === "write" && !readOnly && (
               <Select<ElementType>
@@ -455,12 +474,11 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
                 onClick={() => editorRef.current?.toggleDual()} />
             )}
             </div>
-            <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="View"
-              onValueChange={(v) => v && setMode(v as Mode)}>
+            <ToggleGroup.Root type="single" className="segmented" value={groupOf(mode)} aria-label="View"
+              onValueChange={(v) => v && showGroup(v as ModeGroup)}>
               <ToggleGroup.Item value="write"><Pencil size={13} aria-hidden />Write</ToggleGroup.Item>
-              <ToggleGroup.Item value="breakdown"><ClipboardList size={13} aria-hidden />Breakdown</ToggleGroup.Item>
-              <ToggleGroup.Item value="schedule"><CalendarDays size={13} aria-hidden />Schedule</ToggleGroup.Item>
-              <ToggleGroup.Item value="budget"><Wallet size={13} aria-hidden />Budget</ToggleGroup.Item>
+              <ToggleGroup.Item value="production"><Clapperboard size={13} aria-hidden />Production</ToggleGroup.Item>
+              <ToggleGroup.Item value="board"><Camera size={13} aria-hidden />Board</ToggleGroup.Item>
               <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
             </ToggleGroup.Root>
             <div className="editor-bar-end">
@@ -474,7 +492,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
           )}
           <div className="desk-row">
             {/* The editor stays mounted behind the schedule, so returning to the script is instant. */}
-            <div className="desk" ref={deskRef} data-breakdown={breakdown || undefined} hidden={boardModes.includes(mode)}>
+            <div className="desk" ref={deskRef} data-breakdown={breakdown || undefined} hidden={fullModes.includes(mode)}>
               <div hidden={mode === "pages"}>
                 <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange}
                   onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} onSelectionChange={setSelection} />
@@ -483,6 +501,9 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             </div>
             {mode === "schedule" && (
               <ScheduleBoard doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} onReveal={reveal} />
+            )}
+            {mode === "shots" && (
+              <ShotListView doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} onReveal={reveal} />
             )}
             {mode === "budget" && (
               <BudgetView doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} />
