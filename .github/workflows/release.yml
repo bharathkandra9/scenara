@@ -91,3 +91,56 @@ jobs:
           files=("$dir"/dmg/*.dmg "$dir"/nsis/*.exe "$dir"/msi/*.msi "$dir"/deb/*.deb "$dir"/appimage/*.AppImage "$dir"/rpm/*.rpm)
           if [ ${#files[@]} -eq 0 ]; then echo "No installers found in $dir"; exit 1; fi
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
+  # An Arch Linux package, made from the Linux .deb above, with the
+  # PKGBUILD it was built from (packaging/arch).
+  arch:
+    needs: build
+    name: Arch Linux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli
+          # The workspace belongs to the runner's user, not the container's root.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so it is checked out with git itself.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
+      - name: Build the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p /tmp/arch && cd /tmp/arch
+          cp "$GITHUB_WORKSPACE/packaging/arch/PKGBUILD" .
+          # The release is still a draft, so its files are fetched with the
+          # token; makepkg uses files already here instead of downloading.
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "SCENARA_${version}_amd64.deb"
+          cp "$GITHUB_WORKSPACE/LICENSE" "LICENSE-${version}"
+          deb=$(sha256sum "SCENARA_${version}_amd64.deb" | cut -d' ' -f1)
+          license=$(sha256sum "LICENSE-${version}" | cut -d' ' -f1)
+          sed -i "s/^pkgver=.*/pkgver=${version}/" PKGBUILD
+          sed -i "s/^sha256sums=('SKIP'/sha256sums=('${deb}'/; s/^            'SKIP')/            '${license}')/" PKGBUILD
+          if grep -q SKIP PKGBUILD; then echo "Checksums were not filled in"; exit 1; fi
+          # makepkg refuses to run as root.
+          useradd --create-home builder
+          chown -R builder .
+          su builder -c "makepkg --nodeps --noconfirm"
+          ls -l
+      - name: Attach the package to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/arch
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" ./*.pkg.tar.zst PKGBUILD --clobber

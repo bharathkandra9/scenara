@@ -21,7 +21,19 @@ Get the latest version from the
 | Mac with Apple silicon (M1 or newer) | the file ending in `aarch64.dmg` |
 | Mac with Intel | the file ending in `x64.dmg` |
 | Windows 10 or 11 | the file ending in `x64-setup.exe` |
-| Linux | the `.AppImage`, `.deb` or `.rpm` |
+| Ubuntu, Debian, Mint | the `.deb` |
+| Fedora, openSUSE | the `.rpm` |
+| Arch, Manjaro, EndeavourOS | the `.pkg.tar.zst` |
+| Any other Linux | the `.AppImage` |
+
+On Arch, install it with:
+
+```sh
+sudo pacman -U scenara-bin-*.pkg.tar.zst
+```
+
+The release also has the `PKGBUILD` it was made from, if you'd rather
+build it yourself with `makepkg -si`.
 
 ### Opening it the first time
 

@@ -1,0 +1,27 @@
+# Arch Linux package for SCENARA, made from the Linux release's .deb.
+#
+# The release workflow fills in pkgver and the checksums, builds the
+# package and attaches both to the GitHub release. To build it yourself,
+# download the PKGBUILD from a release and run makepkg -si next to it.
+
+pkgname=scenara-bin
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Screenwriting that works offline"
+arch=('x86_64')
+url="https://github.com/scenara8/scenara"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'hicolor-icon-theme')
+provides=('scenara')
+conflicts=('scenara')
+options=('!strip' '!debug')
+source=("SCENARA_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/SCENARA_${pkgver}_amd64.deb"
+        "LICENSE-${pkgver}::https://raw.githubusercontent.com/scenara8/scenara/v${pkgver}/LICENSE")
+sha256sums=('SKIP'
+            'SKIP')
+
+package() {
+  # makepkg has already unpacked the .deb; the app's files are in data.tar.
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  install -Dm644 "LICENSE-${pkgver}" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
