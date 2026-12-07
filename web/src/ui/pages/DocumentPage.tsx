@@ -1,10 +1,11 @@
-import { Download, Ellipsis, FileText, Keyboard, ListTree, Pencil, Share2 } from "lucide-react";
+import { Download, Ellipsis, FileDown, FileText, Keyboard, ListTree, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { DocumentMeta, Project, Role } from "../../api/client";
 import { currentFormatVersion, elementTypes, loadRules, paginate, type Element, type ElementType } from "../../engine";
 import { readTitlePage } from "../../editor/model";
+import { screenplayPdf, unsupportedCharacters } from "../../export/pdf";
 import { elementLabels } from "../../editor/labels";
 import { ScreenplayEditor, type EditorHandle } from "../../editor/ScreenplayEditor";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../../sync/documentSync";
@@ -29,6 +30,8 @@ import { SceneNavigator } from "../workspace/SceneNavigator";
 import { isNotFound } from "./errors";
 import { NotFoundPage } from "./NotFoundPage";
 import { fountainFilter } from "./ProjectPage";
+
+const pdfFilter = { name: "PDF document", extensions: ["pdf"] };
 
 /** How long typing must pause before the projection is saved. */
 const projectionDelayMs = 2_000;
@@ -269,6 +272,31 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
     requestAnimationFrame(() => editorRef.current?.revealElement(index));
   };
 
+  const exportPdf = async () => {
+    setExporting(true);
+    try {
+      const titlePage = readTitlePage(sync.doc);
+      const pdf = screenplayPdf({ title: meta.title, titlePage, pages });
+      const saved = await platform.saveTextFile(`${meta.title}.pdf`, pdfFilter, pdf);
+      if (!saved) return;
+      const missing = unsupportedCharacters(
+        [...titlePage.map((f) => f.value), ...elements.map((e) => e.text)].join("\n"),
+      );
+      if (missing.length > 0) {
+        toast.show("info", 
+          "Exported, with some characters missing",
+          `The PDF font can’t show ${missing.slice(0, 5).join(" ")}${missing.length > 5 ? " and others" : ""}, so they print as “?”.`,
+        );
+      } else {
+        toast.success("Exported", `${meta.title}.pdf`);
+      }
+    } catch (e) {
+      toast.error("The screenplay could not be exported", errorMessage(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportFountain = async () => {
     setExporting(true);
     try {
@@ -291,9 +319,13 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         <SaveState status={status} readOnly={readOnly} />
         {liveUrl && <LiveState connected={connected} />}
         {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}><span className="label-wide">Share</span></Button>}
-        <Button icon={Download} busy={exporting} onClick={() => void exportFountain()}><span className="label-wide">Export</span></Button>
+        <Menu trigger={<Button icon={Download} busy={exporting}><span className="label-wide">Export</span></Button>} label="Export">
+          <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>PDF</MenuItem>
+          <MenuItem icon={Download} onSelect={() => void exportFountain()}>Fountain</MenuItem>
+        </Menu>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
+          <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>Export as PDF</MenuItem>
           <MenuItem icon={Download} onSelect={() => void exportFountain()}>Export as Fountain</MenuItem>
           <MenuSeparator />
           <MenuItem icon={ListTree} onSelect={toggleScenes} keys={[modKey, "\\"]}>{scenesOpen ? "Hide scenes" : "Show scenes"}</MenuItem>

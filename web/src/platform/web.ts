@@ -57,7 +57,8 @@ export function createWebPlatform(apiBase: string): Platform {
       });
     },
     async saveTextFile(suggestedName: string, _filter: FileFilter, text: string) {
-      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const type = suggestedName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "text/plain;charset=utf-8";
+      const url = URL.createObjectURL(new Blob([text], { type }));
       try {
         const link = document.createElement("a");
         link.href = url;
