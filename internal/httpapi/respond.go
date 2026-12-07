@@ -15,6 +15,7 @@ const (
 	codeInvalidRequest       = "invalid_request"
 	codeInvalidScreenplay    = "invalid_screenplay"
 	codeInvalidFountain      = "invalid_fountain"
+	codeInvalidFDX           = "invalid_fdx"
 	codeUnsupportedMediaType = "unsupported_media_type"
 	codeBodyTooLarge         = "body_too_large"
 	codeNotFound             = "not_found"
@@ -31,7 +32,7 @@ const (
 
 // errorCodes lists every code; contract_test.go checks it against the API spec.
 var errorCodes = []string{
-	codeInvalidRequest, codeInvalidScreenplay, codeInvalidFountain, codeUnsupportedVersion,
+	codeInvalidRequest, codeInvalidScreenplay, codeInvalidFountain, codeInvalidFDX, codeUnsupportedVersion,
 	codeUnsupportedMediaType, codeBodyTooLarge, codeNotFound, codeMethodNotAllowed,
 	codeConflict, codeCompactRequired, CodeUnauthorized, CodeForbidden, codeInternal,
 }

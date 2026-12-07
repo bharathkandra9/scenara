@@ -128,6 +128,8 @@ export class BrowserWorkspace implements WorkspaceApi {
 
   importFountain(text: string) { return this.conversions.importFountain(text); }
   exportFountain(...args: Parameters<Conversions["exportFountain"]>) { return this.conversions.exportFountain(...args); }
+  importFdx(text: string) { return this.conversions.importFdx(text); }
+  exportFdx(...args: Parameters<Conversions["exportFdx"]>) { return this.conversions.exportFdx(...args); }
   statistics(...args: Parameters<Conversions["statistics"]>) { return this.conversions.statistics(...args); }
 
   /**

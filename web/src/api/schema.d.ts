@@ -132,6 +132,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/interchange/fdx/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse a Final Draft (.fdx) document into a screenplay.
+         * @description Paragraph types SCENARA has no element for become action, and text
+         *     styles are dropped. The title page has no field names in Final
+         *     Draft, so its first line becomes the Title, a "Written by" line the
+         *     Credit and the line after it the Author, other centered lines Notes,
+         *     and the rest Contact.
+         */
+        post: operations["importFdx"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interchange/fdx/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write a screenplay as a Final Draft (.fdx) document. */
+        post: operations["exportFdx"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/interchange/fountain/export": {
         parameters: {
             query?: never;
@@ -303,6 +344,11 @@ export interface paths {
         /**
          * Append one binary Yjs update to the document's log.
          * @description The server stores the update without decoding it (ADR 0002).
+         *
+         *     A server may cap the size of one update (413 `body_too_large`) and
+         *     of a document's uncompacted log. When the log is full it answers
+         *     409 `compact_required`: compact the document (`POST /compact`),
+         *     then send the update again.
          */
         post: operations["appendUpdate"];
         delete?: never;
@@ -329,7 +375,7 @@ export interface paths {
          *
          *     The server closes the connection with code 4000 when it has been
          *     open for the server's maximum duration, and 1008 when the caller
-         *     loses access. Reconnect after 4000 and after network failures, with
+         *     loses access or its sign-in ends. Reconnect after 4000 and after network failures, with
          *     backoff. Answers 404 where live updates are not offered (the
          *     desktop sidecar).
          */
@@ -582,7 +628,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ErrorCode: "invalid_request" | "invalid_screenplay" | "invalid_fountain" | "unsupported_format_version" | "unsupported_media_type" | "body_too_large" | "not_found" | "method_not_allowed" | "conflict" | "compact_required" | "unauthorized" | "forbidden" | "internal_error";
+        ErrorCode: "invalid_request" | "invalid_screenplay" | "invalid_fountain" | "invalid_fdx" | "unsupported_format_version" | "unsupported_media_type" | "body_too_large" | "not_found" | "method_not_allowed" | "conflict" | "compact_required" | "unauthorized" | "forbidden" | "internal_error";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -792,6 +838,65 @@ export interface operations {
                 content: {
                     "application/json": {
                         screenplay: components["schemas"]["Screenplay"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    importFdx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The document's XML. */
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The parsed screenplay. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        screenplay: components["schemas"]["Screenplay"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exportFdx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    screenplay: components["schemas"]["Screenplay"];
+                };
+            };
+        };
+        responses: {
+            /** @description The document's XML. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        text: string;
                     };
                 };
             };

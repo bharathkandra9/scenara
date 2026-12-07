@@ -19,6 +19,9 @@ import { NotFoundPage } from "./NotFoundPage";
 import { isNotFound } from "./errors";
 
 export const fountainFilter = { name: "Fountain screenplay", extensions: ["fountain", "txt"] };
+export const fdxFilter = { name: "Final Draft document", extensions: ["fdx"] };
+/** What Import accepts: Fountain or Final Draft, told apart by extension. */
+const importFilter = { name: "Fountain or Final Draft screenplay", extensions: ["fountain", "txt", "fdx"] };
 
 export function documentPath(projectId: string, documentId: string) {
   return `/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}`;
@@ -165,13 +168,14 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
     open(doc);
   };
 
-  const importFountain = async () => {
+  const importScreenplay = async () => {
     setImporting(true);
     try {
-      const file = await platform.openTextFile(fountainFilter);
+      const file = await platform.openTextFile(importFilter);
       if (!file) return;
-      const screenplay = await api.importFountain(file.text);
-      const title = file.name.replace(/\.(fountain|txt)$/i, "") || "Imported screenplay";
+      const isFdx = /\.fdx$/i.test(file.name);
+      const screenplay = await (isFdx ? api.importFdx(file.text) : api.importFountain(file.text));
+      const title = file.name.replace(/\.(fountain|txt|fdx)$/i, "") || "Imported screenplay";
       const doc = await api.createDocument(project.id, title);
       // The imported screenplay becomes the document's first Yjs update.
       // The editor's libraries load only when needed, keeping the first page light.
@@ -232,7 +236,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
             </div>
             {canWrite && documents.length > 0 && (
               <div className="page-header-actions">
-                <Button icon={Upload} busy={importing} onClick={() => void importFountain()}>Import Fountain</Button>
+                <Button icon={Upload} busy={importing} onClick={() => void importScreenplay()}>Import</Button>
                 <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>New screenplay</Button>
               </div>
             )}
@@ -244,11 +248,11 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
             <EmptyState icon={FileText} title="No screenplays yet"
               actions={canWrite && (
                 <>
-                  <Button icon={Upload} busy={importing} onClick={() => void importFountain()}>Import Fountain</Button>
+                  <Button icon={Upload} busy={importing} onClick={() => void importScreenplay()}>Import</Button>
                   <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>New screenplay</Button>
                 </>
               )}>
-              {canWrite ? "Start a blank screenplay, or bring one in from a Fountain file." : "When someone adds a screenplay, it will appear here."}
+              {canWrite ? "Start a blank screenplay, or bring one in from a Fountain or Final Draft (.fdx) file." : "When someone adds a screenplay, it will appear here."}
             </EmptyState>
           ) : (
             <>

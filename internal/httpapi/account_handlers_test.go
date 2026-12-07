@@ -107,6 +107,8 @@ func TestAllowsAnonymous(t *testing.T) {
 		"POST /api/v1/screenplay/statistics":       true,
 		"POST /api/v1/interchange/fountain/import": true,
 		"POST /api/v1/interchange/fountain/export": true,
+		"POST /api/v1/interchange/fdx/import":      true,
+		"POST /api/v1/interchange/fdx/export":      true,
 		"GET /api/v1/screenplay/statistics":        false,
 		"GET /api/v1/projects":                     false,
 		"POST /api/v1/me":                          false,
