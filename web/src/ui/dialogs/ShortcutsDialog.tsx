@@ -22,6 +22,7 @@ const groups: { title: string; rows: [string, string[]][] }[] = [
       ["Line break within an element", ["Shift", "Enter"]],
       ["Show or hide scenes", [modKey, "\\"]],
       ["Find and replace", [modKey, "F"]],
+      ["Dual dialogue", [modKey, "D"]],
       ...elementTypes.map((t, i): [string, string[]] => [elementLabels[t], [modKey, String(i + 1)]]),
     ],
   },

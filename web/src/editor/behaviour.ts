@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { elementTypes, loadRules, type ElementType, type Rules } from "../engine";
 import { toUpper } from "../engine/unicode";
@@ -25,6 +26,64 @@ export function setType(editor: Editor, type: ElementType): boolean {
     ...(type === "scene_heading" ? {} : { sceneNumber: null }),
     ...(type === "character" ? {} : { dual: false }),
   });
+}
+
+// --- Dual dialogue ------------------------------------------------------------
+// A speech marked dual (on its character cue) prints beside the speech just
+// before it (engine/paginate.ts). So the toggle belongs to the second
+// speaker, and needs another speech straight above that is not already
+// paired.
+
+const speechTypes = new Set(["character", "parenthetical", "dialogue"]);
+
+/** The index of the character cue of the speech holding the cursor, or -1. */
+function cueIndex(doc: PMNode, index: number): number {
+  for (let i = index; i >= 0; i--) {
+    const type = doc.child(i).attrs.type as string;
+    if (type === "character") return i;
+    if (!speechTypes.has(type)) return -1;
+  }
+  return -1;
+}
+
+/** Whether there is an unpaired speech straight above the cue at index. */
+function speechAbove(doc: PMNode, cue: number): boolean {
+  const previous = cue > 0 ? cueIndex(doc, cue - 1) : -1;
+  return previous >= 0 && !doc.child(previous).attrs.dual;
+}
+
+export interface DualState {
+  /** The cursor is in a speech. */
+  inSpeech: boolean;
+  /** That speech prints beside the one before. */
+  on: boolean;
+  /** It can be turned on: there is a speech straight above to pair with. */
+  available: boolean;
+}
+
+export function dualState(editor: Editor): DualState {
+  const { doc, selection } = editor.state;
+  const cue = cueIndex(doc, selection.$from.index(0));
+  if (cue < 0) return { inSpeech: false, on: false, available: false };
+  const on = Boolean(doc.child(cue).attrs.dual);
+  return { inSpeech: true, on, available: on || speechAbove(doc, cue) };
+}
+
+/**
+ * Turns dual dialogue on or off for the speech holding the cursor. Returns
+ * false, changing nothing, when there is no speech to pair it with.
+ */
+export function toggleDual(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  const cue = cueIndex(doc, selection.$from.index(0));
+  if (cue < 0) return false;
+  const on = Boolean(doc.child(cue).attrs.dual);
+  if (!on && !speechAbove(doc, cue)) return false;
+  let pos = 0;
+  for (let i = 0; i < cue; i++) pos += doc.child(i).nodeSize;
+  const node = doc.child(cue);
+  editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, dual: !on }));
+  return true;
 }
 
 /** The type Shift-Tab returns to: the one whose Tab leads to this one. */
@@ -66,6 +125,12 @@ export const ScreenplayBehaviour = Extension.create<BehaviourOptions>({
       "Shift-Tab": () => {
         const previous = previousOnTab(rules, currentType(this.editor));
         return previous ? setType(this.editor, previous) : true; // keep focus in the editor
+      },
+      // As in Final Draft. Handled even when it changes nothing, so the
+      // browser does not bookmark the page instead.
+      "Mod-d": () => {
+        toggleDual(this.editor);
+        return true;
       },
     };
     elementTypes.forEach((type, i) => {

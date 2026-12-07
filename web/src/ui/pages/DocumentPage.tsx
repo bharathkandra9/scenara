@@ -1,4 +1,4 @@
-import { Download, Ellipsis, FileDown, FileText, Keyboard, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
+import { Columns2, Download, Ellipsis, FileDown, FileText, Keyboard, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -29,6 +29,7 @@ import { runtimeLabel, sceneOutline, wordCount } from "../workspace/outline";
 import { SceneNavigator } from "../workspace/SceneNavigator";
 import { FindBar, findKeys } from "../workspace/FindBar";
 import type { SearchQuery, SearchStatus } from "../../editor/search";
+import type { DualState } from "../../editor/behaviour";
 import { isNotFound } from "./errors";
 import { NotFoundPage } from "./NotFoundPage";
 import { fountainFilter } from "./ProjectPage";
@@ -254,6 +255,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   // selected text; it searches the editor, so it switches to Write.
   const [finding, setFinding] = useState<{ text: string; seq: number } | null>(null);
   const [searchStatus, setSearchStatus] = useState<SearchStatus>({ count: 0, current: -1 });
+  const [dual, setDual] = useState<DualState>({ inSpeech: false, on: false, available: false });
   const openFind = useCallback(() => {
     setMode("write");
     // From the editor, start from its selection; from the bar itself, keep
@@ -396,6 +398,11 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
                 options={elementTypes.map((t, i) => ({ value: t, label: elementLabels[t], description: `${modKey}${i + 1}` }))}
               />
             )}
+            {mode === "write" && !readOnly && dual.inSpeech && (
+              <IconButton icon={Columns2} size="sm" keys={[modKey, "D"]} aria-pressed={dual.on} disabled={!dual.available}
+                label={dual.on ? "Dual dialogue: on" : dual.available ? "Dual dialogue: beside the speech above" : "Dual dialogue needs a speech just above"}
+                onClick={() => editorRef.current?.toggleDual()} />
+            )}
             </div>
             <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="View"
               onValueChange={(v) => v && setMode(v as "write" | "pages")}>
@@ -412,7 +419,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
           )}
           <div className="desk" ref={deskRef}>
             <div hidden={mode !== "write"}>
-              <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} onSearchChange={setSearchStatus} />
+              <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} />
             </div>
             {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
           </div>
@@ -422,7 +429,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             <span>{plural(words, "word")}</span>
             <span className="wide-only" title="Estimated at a minute a page">Runtime {runtimeLabel(pages.length)}</span>
             <span className="spacer" />
-            {mode === "write" && !readOnly && <span className="wide-only">{elementLabels[type]}</span>}
+            {mode === "write" && !readOnly && <span className="wide-only">{elementLabels[type]}{dual.on ? " · Dual dialogue" : ""}</span>}
             <span className="wide-only">Format v{rules.version}</span>
           </footer>
         </div>

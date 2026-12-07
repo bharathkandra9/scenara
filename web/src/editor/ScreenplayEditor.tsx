@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useMemo, type CSSProperties, type Mouse
 import type * as Y from "yjs";
 import type { Element, ElementType, Rules } from "../engine";
 export { elementLabels } from "./labels";
-import { currentType, ScreenplayBehaviour, setType } from "./behaviour";
+import { currentType, dualState, ScreenplayBehaviour, setType, toggleDual, type DualState } from "./behaviour";
 import { docToElements } from "./model";
 import { schemaExtensions, yFragmentName } from "./schema";
 import { Search, searchCommands, searchStatus, type SearchQuery, type SearchStatus } from "./search";
@@ -14,6 +14,8 @@ import { elementCss } from "./styles";
 export interface EditorHandle {
   /** Changes the type of the element holding the cursor. */
   setType(type: ElementType): void;
+  /** Turns dual dialogue on or off for the speech holding the cursor. */
+  toggleDual(): void;
   /** Scrolls to an element (by its position in the document) and, when editable, puts the cursor there. */
   revealElement(index: number): void;
   focus(): void;
@@ -38,12 +40,14 @@ export interface ScreenplayEditorProps {
   onChange: (elements: Element[]) => void;
   /** Called when the element type at the cursor changes. */
   onTypeChange?: (type: ElementType) => void;
+  /** Called when the cursor moves in or out of a speech, or its dual dialogue changes. */
+  onDualChange?: (state: DualState) => void;
   /** Called when the number of matches or the current match changes. */
   onSearchChange?: (status: SearchStatus) => void;
   ref?: Ref<EditorHandle>;
 }
 
-export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, onSearchChange, ref }: ScreenplayEditorProps) {
+export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, onDualChange, onSearchChange, ref }: ScreenplayEditorProps) {
   const editor = useEditor(
     {
       extensions: [
@@ -67,6 +71,15 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
 
   useEffect(() => onTypeChange?.(type), [type, onTypeChange]);
 
+  const dual = useEditorState({
+    editor,
+    selector: ({ editor }) => (editor ? dualState(editor) : { inSpeech: false, on: false, available: false }),
+    equalityFn: (a, b) => a?.inSpeech === b?.inSpeech && a?.on === b?.on && a?.available === b?.available,
+  });
+  useEffect(() => {
+    if (dual) onDualChange?.(dual);
+  }, [dual, onDualChange]);
+
   const search = useEditorState({
     editor,
     selector: ({ editor }) => (editor ? searchStatus(editor.state) : { count: 0, current: -1 }),
@@ -79,6 +92,9 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
   useImperativeHandle(ref, () => ({
     setType(next) {
       if (editor && setType(editor, next)) editor.commands.focus();
+    },
+    toggleDual() {
+      if (editor && toggleDual(editor)) editor.commands.focus();
     },
     revealElement(index) {
       if (!editor) return;
