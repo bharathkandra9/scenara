@@ -12,6 +12,7 @@ export type WorkspaceApi = Pick<
   | "listProjects" | "createProject" | "getProject" | "renameProject" | "deleteProject"
   | "listDocuments" | "createDocument" | "getDocument" | "renameDocument" | "deleteDocument"
   | "getSyncState" | "appendUpdate" | "compact" | "putProjection"
+  | "listImages" | "putImage" | "getImage"
   | "importFountain" | "exportFountain" | "importFdx" | "exportFdx" | "statistics"
 >;
 

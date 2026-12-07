@@ -1,5 +1,5 @@
-# Local development services. Not for production: the database listens
-# only on this machine and its password is a fixed development value.
+# Local development services. Not for production: they listen only on
+# this machine, and their passwords are fixed development values.
 #
 #   docker compose up -d --wait   # start (pnpm --dir web dev:server does this)
 #   docker compose down           # stop, keeping data
@@ -25,5 +25,37 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible storage for storyboard images (SeaweedFS). The key is in
+  # dev/seaweedfs-s3.json. seaweedfs-buckets creates the buckets the
+  # development server and the tests use.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    command: server -ip=seaweedfs -ip.bind=0.0.0.0 -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - seaweedfs-data:/data
+      - ./dev/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  seaweedfs-buckets:
+    image: chrislusf/seaweedfs:4.56
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for b in scenara-dev scenara-test; do
+          out=$$(echo "s3.bucket.create -name $$b" | weed shell -master=seaweedfs:9333 2>&1)
+          echo "$$out"
+          case "$$out" in *"created bucket"*|*"already exists"*) ;; *) exit 1 ;; esac
+        done
+
 volumes:
   postgres-data:
+  seaweedfs-data:

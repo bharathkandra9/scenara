@@ -359,7 +359,7 @@ func TestWebApp(t *testing.T) {
 			t.Errorf("%s: %d, Cache-Control %q", c.path, resp.StatusCode, resp.Header.Get("Cache-Control"))
 		}
 		csp := resp.Header.Get("Content-Security-Policy")
-		if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self' ws://") {
+		if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self' ws://") || !strings.Contains(csp, "img-src 'self' data: blob:") {
 			t.Errorf("%s: CSP %q", c.path, csp)
 		}
 	}

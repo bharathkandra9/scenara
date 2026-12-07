@@ -13,6 +13,7 @@ import (
 
 	"github.com/bharathkandra9/scenara/internal/auth"
 	"github.com/bharathkandra9/scenara/internal/envconfig"
+	"github.com/bharathkandra9/scenara/internal/storage/s3images"
 )
 
 // Environment variables the hosted service reads.
@@ -40,6 +41,17 @@ const (
 	EnvMaxAnonymousBodyBytes  = "SCENARA_SERVER_MAX_ANONYMOUS_BODY_BYTES"
 	EnvMaxUpdateBytes         = "SCENARA_SERVER_MAX_UPDATE_BYTES"
 	EnvMaxLogBytes            = "SCENARA_SERVER_MAX_LOG_BYTES"
+	EnvMaxImageBytes          = "SCENARA_SERVER_MAX_IMAGE_BYTES"
+	EnvMaxProjectImageBytes   = "SCENARA_SERVER_MAX_PROJECT_IMAGE_BYTES"
+	EnvImagesEndpoint         = "SCENARA_SERVER_IMAGES_S3_ENDPOINT"
+	EnvImagesInsecure         = "SCENARA_SERVER_IMAGES_S3_INSECURE"
+	EnvImagesRegion           = "SCENARA_SERVER_IMAGES_S3_REGION"
+	EnvImagesBucket           = "SCENARA_SERVER_IMAGES_S3_BUCKET"
+	EnvImagesPrefix           = "SCENARA_SERVER_IMAGES_S3_PREFIX"
+	EnvImagesPathStyle        = "SCENARA_SERVER_IMAGES_S3_PATH_STYLE"
+	EnvImagesAccessKeyID      = "SCENARA_SERVER_IMAGES_S3_ACCESS_KEY_ID"
+	EnvImagesSecretKey        = "SCENARA_SERVER_IMAGES_S3_SECRET_ACCESS_KEY"
+	EnvImagesSecretKeyFile    = "SCENARA_SERVER_IMAGES_S3_SECRET_ACCESS_KEY_FILE"
 	EnvMaxHeaderBytes         = "SCENARA_SERVER_MAX_HEADER_BYTES"
 	EnvReadHeaderTimeout      = "SCENARA_SERVER_READ_HEADER_TIMEOUT"
 	EnvReadTimeout            = "SCENARA_SERVER_READ_TIMEOUT"
@@ -96,16 +108,24 @@ type Config struct {
 	MaxAnonymousBodyBytes int64
 	// MaxUpdateBytes caps one document update, and MaxLogBytes a
 	// document's uncompacted update log.
-	MaxUpdateBytes    int64
-	MaxLogBytes       int64
-	MaxHeaderBytes    int
-	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ShutdownTimeout   time.Duration
-	LivePingInterval  time.Duration
-	LiveMaxDuration   time.Duration
+	MaxUpdateBytes int64
+	MaxLogBytes    int64
+	// Images is where projects' images are kept: an S3-compatible bucket.
+	// Nil when SCENARA_SERVER_IMAGES_S3_ENDPOINT is unset, and the server
+	// then stores no images, so storyboards can't have pictures.
+	Images *s3images.Config
+	// MaxImageBytes caps one image, and MaxProjectImageBytes all of one
+	// project's images.
+	MaxImageBytes        int64
+	MaxProjectImageBytes int64
+	MaxHeaderBytes       int
+	ReadHeaderTimeout    time.Duration
+	ReadTimeout          time.Duration
+	WriteTimeout         time.Duration
+	IdleTimeout          time.Duration
+	ShutdownTimeout      time.Duration
+	LivePingInterval     time.Duration
+	LiveMaxDuration      time.Duration
 	// NotifyMaxBackoff caps the wait between attempts to reconnect the
 	// database connection that carries update announcements.
 	NotifyMaxBackoff time.Duration
@@ -140,6 +160,8 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		MaxAnonymousBodyBytes:  r.Int64(EnvMaxAnonymousBodyBytes, 2<<20),
 		MaxUpdateBytes:         r.Int64(EnvMaxUpdateBytes, 4<<20),
 		MaxLogBytes:            r.Int64(EnvMaxLogBytes, 64<<20),
+		MaxImageBytes:          r.Int64(EnvMaxImageBytes, 5<<20),
+		MaxProjectImageBytes:   r.Int64(EnvMaxProjectImageBytes, 1<<30),
 		MaxHeaderBytes:         int(r.Int64(EnvMaxHeaderBytes, 16<<10)),
 		ReadHeaderTimeout:      r.Duration(EnvReadHeaderTimeout, 5*time.Second),
 		ReadTimeout:            r.Duration(EnvReadTimeout, 30*time.Second),
@@ -158,7 +180,8 @@ func LoadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		cfg.OIDCProviderName = "Google"
 	}
 	cfg.PublicURL = publicURL(r, r.Str(EnvPublicURL, ""))
-	cfg.OIDCClientSecret = clientSecret(r, readFile)
+	cfg.OIDCClientSecret = secret(r, readFile, EnvOIDCClientSecret, EnvOIDCClientSecretFile, true)
+	cfg.Images = imagesConfig(r, readFile)
 	if err := errors.Join(append(r.Errs(), cfg.validate())...); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
@@ -186,26 +209,61 @@ func publicURL(r *envconfig.Reader, raw string) *url.URL {
 	return u
 }
 
-// clientSecret takes the secret from its variable or, preferably, from a
-// file, such as a mounted secret, so it stays out of the environment.
-func clientSecret(r *envconfig.Reader, readFile func(string) ([]byte, error)) string {
-	direct, file := r.Str(EnvOIDCClientSecret, ""), r.Str(EnvOIDCClientSecretFile, "")
+// secret takes a secret from its variable or, preferably, from a file,
+// such as a mounted secret, so it stays out of the environment.
+func secret(r *envconfig.Reader, readFile func(string) ([]byte, error), directEnv, fileEnv string, required bool) string {
+	direct, file := r.Str(directEnv, ""), r.Str(fileEnv, "")
 	switch {
 	case direct != "" && file != "":
-		r.Fail(fmt.Errorf("set %s or %s, not both", EnvOIDCClientSecret, EnvOIDCClientSecretFile))
+		r.Fail(fmt.Errorf("set %s or %s, not both", directEnv, fileEnv))
 	case file != "":
 		data, err := readFile(file)
 		if err != nil {
-			r.Fail(fmt.Errorf("%s: read %q: %w", EnvOIDCClientSecretFile, file, err))
+			r.Fail(fmt.Errorf("%s: read %q: %w", fileEnv, file, err))
 			return ""
 		}
 		return strings.TrimSpace(string(data))
 	case direct != "":
 		return direct
-	default:
-		r.Fail(fmt.Errorf("%s or %s is required", EnvOIDCClientSecret, EnvOIDCClientSecretFile))
+	case required:
+		r.Fail(fmt.Errorf("%s or %s is required", directEnv, fileEnv))
 	}
 	return ""
+}
+
+// imagesConfig reads where images are kept. Images are optional: with no
+// endpoint, the server stores none. Any other image setting without an
+// endpoint is a mistake, and so is an endpoint without the rest.
+func imagesConfig(r *envconfig.Reader, readFile func(string) ([]byte, error)) *s3images.Config {
+	cfg := s3images.Config{
+		Endpoint:        r.Str(EnvImagesEndpoint, ""),
+		Insecure:        r.Bool(EnvImagesInsecure, false),
+		Region:          r.Str(EnvImagesRegion, ""),
+		Bucket:          r.Str(EnvImagesBucket, ""),
+		Prefix:          r.Str(EnvImagesPrefix, ""),
+		PathStyle:       r.Bool(EnvImagesPathStyle, false),
+		AccessKeyID:     r.Str(EnvImagesAccessKeyID, ""),
+		SecretAccessKey: secret(r, readFile, EnvImagesSecretKey, EnvImagesSecretKeyFile, false),
+	}
+	if cfg.Endpoint == "" {
+		if cfg.Bucket != "" || cfg.AccessKeyID != "" || cfg.SecretAccessKey != "" {
+			r.Fail(fmt.Errorf("image storage is partly configured: set %s too, or none of the %s_* settings", EnvImagesEndpoint, "SCENARA_SERVER_IMAGES_S3"))
+		}
+		return nil
+	}
+	if strings.Contains(cfg.Endpoint, "://") || strings.ContainsAny(cfg.Endpoint, "/?#") {
+		r.Fail(fmt.Errorf("%s %q must be a host and optional port, such as s3.amazonaws.com, with no scheme or path", EnvImagesEndpoint, cfg.Endpoint))
+	}
+	if cfg.Bucket == "" {
+		r.Fail(fmt.Errorf("%s is required with %s", EnvImagesBucket, EnvImagesEndpoint))
+	}
+	if cfg.AccessKeyID == "" || cfg.SecretAccessKey == "" {
+		r.Fail(fmt.Errorf("%s and %s (or %s) are required with %s", EnvImagesAccessKeyID, EnvImagesSecretKey, EnvImagesSecretKeyFile, EnvImagesEndpoint))
+	}
+	if cfg.Prefix != "" && !strings.HasSuffix(cfg.Prefix, "/") {
+		cfg.Prefix += "/"
+	}
+	return &cfg
 }
 
 func (c *Config) validate() error {
@@ -241,6 +299,7 @@ func (c *Config) validate() error {
 	for name, n := range map[string]int64{
 		EnvMaxBodyBytes: c.MaxBodyBytes, EnvMaxAnonymousBodyBytes: c.MaxAnonymousBodyBytes,
 		EnvMaxUpdateBytes: c.MaxUpdateBytes, EnvMaxLogBytes: c.MaxLogBytes, EnvMaxHeaderBytes: int64(c.MaxHeaderBytes),
+		EnvMaxImageBytes: c.MaxImageBytes, EnvMaxProjectImageBytes: c.MaxProjectImageBytes,
 	} {
 		if n < 1 {
 			errs = append(errs, fmt.Errorf("%s must be at least 1", name))
@@ -248,6 +307,9 @@ func (c *Config) validate() error {
 	}
 	if c.MaxUpdateBytes > c.MaxBodyBytes || c.MaxUpdateBytes > c.MaxLogBytes {
 		errs = append(errs, fmt.Errorf("%s must not exceed %s or %s", EnvMaxUpdateBytes, EnvMaxBodyBytes, EnvMaxLogBytes))
+	}
+	if c.MaxImageBytes > c.MaxBodyBytes || c.MaxImageBytes > c.MaxProjectImageBytes {
+		errs = append(errs, fmt.Errorf("%s must not exceed %s or %s", EnvMaxImageBytes, EnvMaxBodyBytes, EnvMaxProjectImageBytes))
 	}
 	// Membership is granted by email, so a domain restriction only holds
 	// if the provider vouches for the address.

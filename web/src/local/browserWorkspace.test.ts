@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { ApiError, type DocumentMeta, type Project, type SyncState } from "../api/client";
+import { ApiError, type DocumentMeta, type ImageInfo, type Project, type SyncState } from "../api/client";
 import type { WorkspaceApi } from "../api/workspace";
 import { readContent } from "../sync/copy";
 import { MemoryStore } from "./browserStore";
@@ -19,6 +19,10 @@ function textUpdate(text: string, base?: Uint8Array): Uint8Array {
   const before = Y.encodeStateVector(doc);
   doc.getText("t").insert(doc.getText("t").length, text);
   return Y.encodeStateAsUpdate(doc, before);
+}
+
+function png(body: string): Blob {
+  return new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), body], { type: "image/png" });
 }
 
 function text(update: Uint8Array): string {
@@ -50,6 +54,25 @@ describe("BrowserWorkspace", () => {
     expect(await ws.isEmpty()).toBe(true);
   });
 
+  it("keeps images by their hash, and drops them with their project", async () => {
+    const ws = new BrowserWorkspace(new MemoryStore(), conversions);
+    const p = await ws.createProject("Night Reel");
+    const info = await ws.putImage(p.id, png("frame one"));
+    expect(info).toMatchObject({ contentType: "image/png", size: 8 + 9 });
+    expect(info.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(await ws.putImage(p.id, png("frame one"))).toEqual(info);
+    expect(await ws.listImages(p.id)).toEqual([info]);
+    const back = await ws.getImage(p.id, info.hash);
+    expect(back.type).toBe("image/png");
+    expect(new TextDecoder().decode((await back.arrayBuffer()).slice(8))).toBe("frame one");
+
+    await expect(ws.putImage(p.id, new Blob(["<svg/>"]))).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(ws.putImage(p.id, png("x".repeat(5 * 1024 * 1024)))).rejects.toMatchObject({ code: "body_too_large" });
+    await expect(ws.getImage(p.id, "0".repeat(64))).rejects.toMatchObject({ code: "not_found" });
+    await ws.deleteProject(p.id);
+    expect(await ws.store.images(p.id)).toEqual([]);
+  });
+
   it("refuses empty titles and sharing", async () => {
     const ws = new BrowserWorkspace(new MemoryStore(), conversions);
     await expect(ws.createProject("  ")).rejects.toBeInstanceOf(ApiError);
@@ -63,7 +86,19 @@ class FakeAccount implements Partial<WorkspaceApi> {
   docs: DocumentMeta[] = [];
   content = new Map<string, Uint8Array[]>();
   failOnDocument = -1;
+  /** Undefined: a server that stores no images. */
+  images: Map<string, Blob> | undefined = new Map();
   private created = 0;
+
+  async listImages(): Promise<ImageInfo[]> {
+    if (!this.images) throw new ApiError(404, "not_found", "not available on this server");
+    return [...this.images.keys()].map((hash) => ({ hash, size: 1 }));
+  }
+  async putImage(_project: string, image: Blob): Promise<ImageInfo> {
+    const hash = String(this.images!.size);
+    this.images!.set(hash, image);
+    return { hash, size: image.size };
+  }
 
   async createProject(title: string) {
     const p = { id: `rp${this.projects.length + 1}`, title, createdAt: "", updatedAt: "", role: "owner" as const };
@@ -120,5 +155,24 @@ describe("moveToAccount", () => {
     expect(account.docs.map((x) => x.title)).toEqual(["Draft 1", "Draft 2"]);
     expect(account.content.get("rd1")).toHaveLength(1);
     expect(await ws.isEmpty()).toBe(true);
+  });
+
+  it("takes the images along", async () => {
+    const { ws, p } = await browserWithWork();
+    await ws.putImage(p.id, png("a frame"));
+    const account = new FakeAccount();
+    await moveToAccount(ws, account as never);
+    expect(account.images!.size).toBe(1);
+    expect(await ws.isEmpty()).toBe(true);
+  });
+
+  it("keeps a project with images in the browser if the server can't store them", async () => {
+    const { ws, p } = await browserWithWork();
+    await ws.putImage(p.id, png("a frame"));
+    const account = new FakeAccount();
+    account.images = undefined;
+    await expect(moveToAccount(ws, account as never)).rejects.toThrow(/can't store images/);
+    expect(await ws.isEmpty()).toBe(false);
+    expect(await ws.listImages(p.id)).toHaveLength(1);
   });
 });

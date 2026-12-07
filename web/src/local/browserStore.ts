@@ -34,11 +34,18 @@ export interface StoredContent {
   state: Uint8Array;
 }
 
+export interface StoredImage {
+  projectId: string;
+  hash: string;
+  contentType: string;
+  data: Uint8Array;
+}
+
 export interface BrowserStore {
   projects(): Promise<StoredProject[]>;
   project(id: string): Promise<StoredProject | undefined>;
   putProject(p: StoredProject): Promise<void>;
-  /** Deletes a project with its documents and their content. */
+  /** Deletes a project with its documents, their content and its images. */
   deleteProject(id: string): Promise<void>;
   documents(projectId: string): Promise<StoredDocument[]>;
   document(id: string): Promise<StoredDocument | undefined>;
@@ -47,6 +54,9 @@ export interface BrowserStore {
   content(documentId: string): Promise<StoredContent | undefined>;
   /** Merges an update into a document's content, atomically, returning the new seq. */
   appendContent(documentId: string, update: Uint8Array): Promise<number>;
+  images(projectId: string): Promise<StoredImage[]>;
+  image(projectId: string, hash: string): Promise<StoredImage | undefined>;
+  putImage(image: StoredImage): Promise<void>;
 }
 
 function merged(prev: StoredContent | undefined, documentId: string, update: Uint8Array): StoredContent {
@@ -59,12 +69,14 @@ export class MemoryStore implements BrowserStore {
   private readonly p = new Map<string, StoredProject>();
   private readonly d = new Map<string, StoredDocument>();
   private readonly c = new Map<string, StoredContent>();
+  private readonly i = new Map<string, StoredImage>();
 
   async projects() { return [...this.p.values()].map((x) => ({ ...x })); }
   async project(id: string) { const x = this.p.get(id); return x && { ...x }; }
   async putProject(x: StoredProject) { this.p.set(x.id, { ...x }); }
   async deleteProject(id: string) {
     for (const doc of await this.documents(id)) await this.deleteDocument(doc.id);
+    for (const [key, image] of this.i) if (image.projectId === id) this.i.delete(key);
     this.p.delete(id);
   }
   async documents(projectId: string) { return [...this.d.values()].filter((x) => x.projectId === projectId).map((x) => ({ ...x })); }
@@ -77,10 +89,14 @@ export class MemoryStore implements BrowserStore {
     this.c.set(id, next);
     return next.seq;
   }
+  async images(projectId: string) { return [...this.i.values()].filter((x) => x.projectId === projectId); }
+  async image(projectId: string, hash: string) { return this.i.get(`${projectId}/${hash}`); }
+  async putImage(x: StoredImage) { this.i.set(`${x.projectId}/${x.hash}`, { ...x }); }
 }
 
 const dbName = "scenara-browser-workspace";
-const dbVersion = 1;
+// 2 added images.
+const dbVersion = 2;
 
 /** Promise wrapper for one IndexedDB request. */
 function done<T>(request: IDBRequest<T>): Promise<T> {
@@ -103,11 +119,16 @@ export class IndexedDbStore implements BrowserStore {
 
   static async open(): Promise<IndexedDbStore> {
     const request = indexedDB.open(dbName, dbVersion);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
-      db.createObjectStore("projects", { keyPath: "id" });
-      db.createObjectStore("documents", { keyPath: "id" }).createIndex("byProject", "projectId");
-      db.createObjectStore("contents", { keyPath: "documentId" });
+      if (event.oldVersion < 1) {
+        db.createObjectStore("projects", { keyPath: "id" });
+        db.createObjectStore("documents", { keyPath: "id" }).createIndex("byProject", "projectId");
+        db.createObjectStore("contents", { keyPath: "documentId" });
+      }
+      if (event.oldVersion < 2) {
+        db.createObjectStore("images", { keyPath: ["projectId", "hash"] }).createIndex("byProject", "projectId");
+      }
     };
     const db = await done(request);
     // Ask the browser not to clear this storage under pressure; it may say no.
@@ -124,12 +145,13 @@ export class IndexedDbStore implements BrowserStore {
   async putProject(p: StoredProject) { await done(this.store("projects", "readwrite").put(p)); }
 
   async deleteProject(id: string) {
-    const tx = this.db.transaction(["projects", "documents", "contents"], "readwrite");
+    const tx = this.db.transaction(["projects", "documents", "contents", "images"], "readwrite");
     const docs = await done(tx.objectStore("documents").index("byProject").getAllKeys(id));
     for (const key of docs) {
       tx.objectStore("documents").delete(key);
       tx.objectStore("contents").delete(key);
     }
+    for (const key of await done(tx.objectStore("images").index("byProject").getAllKeys(id))) tx.objectStore("images").delete(key);
     tx.objectStore("projects").delete(id);
     await finished(tx);
   }
@@ -158,4 +180,12 @@ export class IndexedDbStore implements BrowserStore {
     await finished(tx);
     return next.seq;
   }
+
+  images(projectId: string) {
+    return done(this.store("images").index("byProject").getAll(projectId) as IDBRequest<StoredImage[]>);
+  }
+  image(projectId: string, hash: string) {
+    return done(this.store("images").get([projectId, hash]) as IDBRequest<StoredImage | undefined>);
+  }
+  async putImage(image: StoredImage) { await done(this.store("images", "readwrite").put(image)); }
 }

@@ -1,7 +1,7 @@
 import { ApiClient, ApiError, type Project, type Transport } from "../api/client";
 import type { components } from "../api/desktop-sync";
 import type { WorkspaceApi } from "../api/workspace";
-import { copyContent } from "./copy";
+import { copyContent, copyImages } from "./copy";
 
 // The desktop's connection to a SCENARA server, through the sidecar
 // (api/desktop-sync.yaml, ADR 0006). Projects stay on this computer; the
@@ -96,7 +96,7 @@ export function notOnThisComputer(remote: Project[], links: SyncLinks): Project[
 /**
  * Brings a linked project's documents into step: documents made on this
  * computer are created on the server, and the server's on this computer,
- * with their content copied across. A synced document deleted on the
+ * with their content copied across, as are images either side lacks. A synced document deleted on the
  * server is deleted here too, as deletions are part of syncing (deleting
  * one here deletes it on the server: see deleteSyncedDocument). Content of
  * documents already linked syncs when they are opened.
@@ -133,6 +133,10 @@ export async function reconcileProject(
     links = await sync.link("documents", created.id, doc.id);
     await copyContent(remote, doc.id, local, created.id);
   }
+  // Images go both ways. A server that stores none is left out; the
+  // images stay on this computer.
+  await copyImages(local, localProjectId, remote, remoteProjectId);
+  await copyImages(remote, remoteProjectId, local, localProjectId);
   return links;
 }
 

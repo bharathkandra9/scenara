@@ -16,6 +16,7 @@ export type Role = Schemas["Role"];
 export type Member = Schemas["Member"];
 export type Me = Schemas["Me"];
 export type LiveMessage = Schemas["LiveMessage"];
+export type ImageInfo = Schemas["Image"];
 
 /** Sends a request to the backend; platforms add the base URL and auth. */
 export interface Transport {
@@ -100,6 +101,26 @@ export class ApiClient {
 
   async deleteDocument(id: string): Promise<void> {
     await this.send("DELETE", `/api/v1/documents/${encodeURIComponent(id)}`);
+  }
+
+  // --- Images -----------------------------------------------------------------
+
+  async listImages(projectId: string): Promise<ImageInfo[]> {
+    return (await this.json<{ images: ImageInfo[] }>("GET", `/api/v1/projects/${encodeURIComponent(projectId)}/images`)).images;
+  }
+
+  /** Stores a PNG or JPEG in a project; storing one it already has is harmless. */
+  async putImage(projectId: string, image: Blob): Promise<ImageInfo> {
+    const response = await this.send("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/images`, {
+      body: image,
+      contentType: image.type,
+    });
+    return (await response.json()) as ImageInfo;
+  }
+
+  async getImage(projectId: string, hash: string): Promise<Blob> {
+    const response = await this.send("GET", `/api/v1/projects/${encodeURIComponent(projectId)}/images/${encodeURIComponent(hash)}`);
+    return response.blob();
   }
 
   // --- Sync -----------------------------------------------------------------

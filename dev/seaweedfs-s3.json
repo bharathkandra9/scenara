@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "scenara",
+      "credentials": [{ "accessKey": "scenara", "secretKey": "scenara-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

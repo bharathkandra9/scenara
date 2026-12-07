@@ -453,6 +453,94 @@ paths:
                 $ref: "#/components/schemas/Document"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/images:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listImages
+      summary: List a project's images, sorted by hash.
+      description: |
+        Clients compare lists to copy the images one copy of a project
+        lacks to another. Listings may leave out content types.
+
+        Answers 404 `not_found` on servers that do not store images.
+      responses:
+        "200":
+          description: The images.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [images]
+                properties:
+                  images:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Image"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: putImage
+      summary: Store an image in a project, such as a storyboard frame.
+      description: |
+        Images are kept apart from documents, which refer to them by hash.
+        The body is one PNG or JPEG of at most 8192 pixels each way. The
+        server checks the bytes, whatever the Content-Type says, and names
+        the image by their SHA-256, so sending one the project already has
+        stores nothing new.
+
+        A server may cap the size of one image and of all of a project's
+        images (413 `body_too_large`). Editors and owners.
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Stored, or already there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Image"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectId}/images/{hash}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: hash
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ImageHash"
+    get:
+      operationId: getImage
+      summary: Get an image's bytes.
+      description: |
+        An image never changes, so it may be cached for good: the response
+        says so, with the hash as its ETag.
+      responses:
+        "200":
+          description: The image.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The copy named in If-None-Match is current.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/documents/{documentId}:
     parameters:
       - $ref: "#/components/parameters/DocumentId"
@@ -953,6 +1041,11 @@ components:
         live:
           type: boolean
           description: Whether `GET /documents/{documentId}/live` is offered.
+        images:
+          type: boolean
+          description: |
+            Whether projects can hold images (`/projects/{projectId}/images`).
+            Missing from servers older than images: treat as false.
         signIn:
           $ref: "#/components/schemas/SignIn"
     SignIn:
@@ -991,6 +1084,23 @@ components:
         like); it has no projection.
       enum: [screenplay, story]
       default: screenplay
+    ImageHash:
+      type: string
+      description: The lowercase hex SHA-256 of an image's bytes.
+      pattern: "^[0-9a-f]{64}$"
+    Image:
+      type: object
+      required: [hash, size]
+      properties:
+        hash:
+          $ref: "#/components/schemas/ImageHash"
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg]
+        size:
+          type: integer
+          format: int64
+          description: In bytes.
     Document:
       type: object
       required: [id, projectId, kind, title, createdAt, updatedAt]

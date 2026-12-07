@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -155,6 +156,16 @@ type Options struct {
 	// disk. Zero means no limit, for the single-user desktop.
 	MaxUpdateBytes int64
 	MaxLogBytes    int64
+	// Images stores projects' images. Nil means the deployment has none,
+	// and the image calls return ErrUnsupported.
+	Images ImageStore
+	// MaxImageBytes caps one image, and MaxProjectImageBytes all of one
+	// project's images. Zero means no limit, for the single-user desktop.
+	MaxImageBytes        int64
+	MaxProjectImageBytes int64
+	// Logger receives failures the caller is not told about, such as
+	// images left behind after their project was deleted. Optional.
+	Logger *slog.Logger
 }
 
 // Service applies the workspace rules, including who may do what, on top
@@ -166,6 +177,11 @@ type Service struct {
 	formatVersions map[int]bool
 	maxUpdateBytes int64
 	maxLogBytes    int64
+
+	images               ImageStore
+	maxImageBytes        int64
+	maxProjectImageBytes int64
+	logger               *slog.Logger
 }
 
 // NewService returns a service.
@@ -174,9 +190,15 @@ func NewService(store Store, opts Options) *Service {
 	for _, v := range opts.FormatVersions {
 		versions[v] = true
 	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	return &Service{
 		store: store, members: opts.Members, now: opts.Now, formatVersions: versions,
 		maxUpdateBytes: opts.MaxUpdateBytes, maxLogBytes: opts.MaxLogBytes,
+		images: opts.Images, maxImageBytes: opts.MaxImageBytes, maxProjectImageBytes: opts.MaxProjectImageBytes,
+		logger: logger,
 	}
 }
 
@@ -277,6 +299,11 @@ func (s *Service) RenameProject(ctx context.Context, id, title string) (Project,
 }
 
 // DeleteProject deletes a project and everything in it. Owners only.
+//
+// Its images are deleted after the project. If that fails, the project is
+// still gone and the images can no longer be reached, so the failure is
+// logged for the operator rather than returned: the person deleting the
+// project has nothing to retry.
 func (s *Service) DeleteProject(ctx context.Context, id string) error {
 	if !validID(id) {
 		return ErrNotFound
@@ -284,7 +311,15 @@ func (s *Service) DeleteProject(ctx context.Context, id string) error {
 	if _, err := s.authorize(ctx, id, permManage); err != nil {
 		return err
 	}
-	return s.store.DeleteProject(ctx, id)
+	if err := s.store.DeleteProject(ctx, id); err != nil {
+		return err
+	}
+	if s.images != nil {
+		if err := s.images.DeleteProjectImages(ctx, id); err != nil {
+			s.logger.ErrorContext(ctx, "delete a deleted project's images", "project", id, "error", err)
+		}
+	}
+	return nil
 }
 
 // --- Members ---------------------------------------------------------------

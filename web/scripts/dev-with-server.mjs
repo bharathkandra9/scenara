@@ -4,7 +4,9 @@
 // browser sees one origin, as in production.
 //
 // The database is the PostgreSQL in ../compose.yaml, started here with
-// Docker. To use another one, set SCENARA_DEV_DATABASE_URL.
+// Docker. To use another one, set SCENARA_DEV_DATABASE_URL. Storyboard
+// images go to the S3-compatible SeaweedFS there too; set
+// SCENARA_DEV_NO_IMAGES=1 to run without image storage.
 //
 // Sign-in is with Google, using an OAuth client from the environment or
 // ../.env.local (git-ignored); see the README:
@@ -61,6 +63,26 @@ Sign-in uses Google, and no OAuth client is configured.
 To work offline with the local test provider: pnpm dev:server --local-sign-in
 `);
   process.exit(1);
+}
+
+// Matches compose.yaml and dev/seaweedfs-s3.json; development-only values.
+const devImages = {
+  SCENARA_SERVER_IMAGES_S3_ENDPOINT: "127.0.0.1:8333",
+  SCENARA_SERVER_IMAGES_S3_INSECURE: "true",
+  SCENARA_SERVER_IMAGES_S3_PATH_STYLE: "true",
+  SCENARA_SERVER_IMAGES_S3_BUCKET: "scenara-dev",
+  SCENARA_SERVER_IMAGES_S3_ACCESS_KEY_ID: "scenara",
+  SCENARA_SERVER_IMAGES_S3_SECRET_ACCESS_KEY: "scenara-dev-secret",
+};
+let images = {};
+if (!env.SCENARA_DEV_NO_IMAGES) {
+  console.log("Starting image storage (docker compose)…");
+  const up = spawnSync("docker", ["compose", "run", "--rm", "seaweedfs-buckets"], { cwd: repoRoot, stdio: "inherit" });
+  if (up.error || up.status !== 0) {
+    console.error("Could not start image storage with Docker. Is Docker running? Or set SCENARA_DEV_NO_IMAGES=1 to go without.");
+    process.exit(1);
+  }
+  images = devImages;
 }
 
 let databaseUrl = env.SCENARA_DEV_DATABASE_URL;
@@ -126,6 +148,7 @@ start([join(binDir, "scenara-server")], {
   SCENARA_SERVER_OIDC_CLIENT_SECRET: signIn.secret,
   SCENARA_SERVER_OIDC_PROVIDER_NAME: signIn.name,
   SCENARA_SERVER_ALLOWED_EMAIL_DOMAINS: env.SCENARA_DEV_ALLOWED_EMAIL_DOMAINS ?? "",
+  ...images,
 });
 await waitFor(`http://${serverAddr}/readyz`);
 const vite = spawn("pnpm", ["exec", "vite"], {

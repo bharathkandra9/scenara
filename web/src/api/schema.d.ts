@@ -301,6 +301,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a project's images, sorted by hash.
+         * @description Clients compare lists to copy the images one copy of a project
+         *     lacks to another. Listings may leave out content types.
+         *
+         *     Answers 404 `not_found` on servers that do not store images.
+         */
+        get: operations["listImages"];
+        put?: never;
+        /**
+         * Store an image in a project, such as a storyboard frame.
+         * @description Images are kept apart from documents, which refer to them by hash.
+         *     The body is one PNG or JPEG of at most 8192 pixels each way. The
+         *     server checks the bytes, whatever the Content-Type says, and names
+         *     the image by their SHA-256, so sending one the project already has
+         *     stores nothing new.
+         *
+         *     A server may cap the size of one image and of all of a project's
+         *     images (413 `body_too_large`). Editors and owners.
+         */
+        post: operations["putImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/images/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                hash: components["schemas"]["ImageHash"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an image's bytes.
+         * @description An image never changes, so it may be cached for good: the response
+         *     says so, with the hash as its ETag.
+         */
+        get: operations["getImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}": {
         parameters: {
             query?: never;
@@ -555,6 +615,11 @@ export interface components {
             accounts: boolean;
             /** @description Whether `GET /documents/{documentId}/live` is offered. */
             live: boolean;
+            /**
+             * @description Whether projects can hold images (`/projects/{projectId}/images`).
+             *     Missing from servers older than images: treat as false.
+             */
+            images?: boolean;
             signIn?: components["schemas"]["SignIn"];
         };
         /** @description How people sign in. Absent on the desktop. */
@@ -586,6 +651,18 @@ export interface components {
          * @enum {string}
          */
         DocumentKind: "screenplay" | "story";
+        /** @description The lowercase hex SHA-256 of an image's bytes. */
+        ImageHash: string;
+        Image: {
+            hash: components["schemas"]["ImageHash"];
+            /** @enum {string} */
+            contentType?: "image/png" | "image/jpeg";
+            /**
+             * Format: int64
+             * @description In bytes.
+             */
+            size: number;
+        };
         Document: {
             /** Format: uuid */
             id: string;
@@ -1175,6 +1252,91 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Document"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The images. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        images: components["schemas"]["Image"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description Stored, or already there. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Image"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                hash: components["schemas"]["ImageHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy named in If-None-Match is current. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
