@@ -17,6 +17,7 @@ import (
 	"github.com/bharathkandra9/scenara/internal/httpapi"
 	"github.com/bharathkandra9/scenara/internal/live"
 	"github.com/bharathkandra9/scenara/internal/storage/postgres"
+	"github.com/bharathkandra9/scenara/internal/storage/s3images"
 	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
 )
@@ -55,7 +56,11 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 	}
 	background.Go(func() { signIn.RunCleanup(ctx, cfg.SessionCleanupInterval) })
 
-	handler, err := buildHandler(cfg, logger, store, signIn, hub)
+	images, err := openImages(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	handler, err := buildHandler(cfg, logger, store, images, signIn, hub)
 	if err != nil {
 		return err
 	}
@@ -84,10 +89,32 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 	}
 }
 
-func buildHandler(cfg Config, logger *slog.Logger, store *postgres.Store, signIn *auth.Service, hub *live.Hub) (http.Handler, error) {
+// openImages connects to the image storage, if there is any, and checks
+// the bucket can be reached, so a mistake stops the server at start-up.
+// A nil store means the server keeps no images.
+func openImages(ctx context.Context, cfg Config, logger *slog.Logger) (workspace.ImageStore, error) {
+	if cfg.Images == nil {
+		logger.Info("no image storage is set up; storyboards can't have pictures", "setting", EnvImagesEndpoint)
+		return nil, nil
+	}
+	images, err := s3images.New(*cfg.Images)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := images.Check(ctx); err != nil {
+		return nil, err
+	}
+	return images, nil
+}
+
+func buildHandler(cfg Config, logger *slog.Logger, store *postgres.Store, images workspace.ImageStore, signIn *auth.Service, hub *live.Hub) (http.Handler, error) {
 	svc := workspace.NewService(store, workspace.Options{
 		FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now, Members: store,
 		MaxUpdateBytes: cfg.MaxUpdateBytes, MaxLogBytes: cfg.MaxLogBytes,
+		Images: images, MaxImageBytes: cfg.MaxImageBytes, MaxProjectImageBytes: cfg.MaxProjectImageBytes,
+		Logger: logger,
 	})
 	api, err := httpapi.New(httpapi.Options{
 		Logger:                logger,

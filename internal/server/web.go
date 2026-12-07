@@ -55,7 +55,8 @@ func securityHeaders(public *url.URL, next http.Handler) http.Handler {
 		"script-src 'self'",
 		// The editor generates its element styles from the format rules.
 		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' data:",
+		// Storyboard images are fetched with the session and shown from blob: URLs.
+		"img-src 'self' data: blob:",
 		"connect-src 'self' " + ws,
 		"object-src 'none'",
 		"base-uri 'none'",

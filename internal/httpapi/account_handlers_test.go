@@ -15,7 +15,7 @@ func TestMeOnTheDesktop(t *testing.T) {
 	h := newTestAPI(t, Options{})
 	r := do(t, h, http.MethodGet, "/api/v1/me", "")
 	mustStatus(t, r, http.StatusOK)
-	if got := string(r.body); got != `{"user":null,"accounts":false,"live":false}`+"\n" {
+	if got := string(r.body); got != `{"user":null,"accounts":false,"live":false,"images":false}`+"\n" {
 		t.Errorf("me = %s", got)
 	}
 }

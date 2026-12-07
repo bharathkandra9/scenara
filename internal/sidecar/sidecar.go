@@ -30,6 +30,7 @@ import (
 
 	"github.com/bharathkandra9/scenara/internal/httpapi"
 	"github.com/bharathkandra9/scenara/internal/sidecar/remote"
+	"github.com/bharathkandra9/scenara/internal/storage/imagefiles"
 	"github.com/bharathkandra9/scenara/internal/storage/sqlite"
 	"github.com/bharathkandra9/scenara/internal/workspace"
 	"github.com/bharathkandra9/scenara/spec"
@@ -75,12 +76,19 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 	}
 	defer accounts.Close()
 
+	images, err := imagefiles.Open(filepath.Join(cfg.DataDir, ImagesDir))
+	if err != nil {
+		return err
+	}
+
 	token := rand.Text() // 128 bits from crypto/rand
 	api, err := httpapi.New(httpapi.Options{
 		Logger:       logger,
 		MaxBodyBytes: cfg.MaxBodyBytes,
-		Workspace:    workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now}),
-		Guard:        guard(token, cfg.AllowedOrigins, logger),
+		Workspace: workspace.NewService(store, workspace.Options{
+			FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now, Images: images, Logger: logger,
+		}),
+		Guard: guard(token, cfg.AllowedOrigins, logger),
 	})
 	if err != nil {
 		return fmt.Errorf("build API: %w", err)
@@ -130,6 +138,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, handshake io.Writ
 
 // DatabaseFile is the name of the database in the data directory.
 const DatabaseFile = "scenara.db"
+
+// ImagesDir is the folder in the data directory holding projects' images.
+const ImagesDir = "images"
 
 func openStore(ctx context.Context, cfg Config) (*sqlite.Store, error) {
 	// Owner-only: the database holds the user's unpublished work.

@@ -31,6 +31,8 @@ type meResponse struct {
 	Accounts bool `json:"accounts"`
 	// Live says whether /documents/{id}/live is available.
 	Live bool `json:"live"`
+	// Images says whether projects can hold images (/projects/{id}/images).
+	Images bool `json:"images"`
 	// SignIn is absent on the desktop, which has no sign-in.
 	SignIn *SignIn `json:"signIn,omitempty"`
 }
@@ -45,7 +47,7 @@ type setMemberRequest struct {
 }
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) error {
-	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil, SignIn: a.signIn}
+	resp := meResponse{Accounts: a.workspace.SupportsSharing(), Live: a.live != nil, Images: a.workspace.SupportsImages(), SignIn: a.signIn}
 	if a.identity != nil {
 		if id, ok := a.identity(r.Context()); ok {
 			resp.User = &id

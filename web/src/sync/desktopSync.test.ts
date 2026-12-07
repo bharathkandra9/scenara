@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { ApiError } from "../api/client";
 import { BrowserWorkspace } from "../local/browserWorkspace";
 import { MemoryStore } from "../local/browserStore";
 import { readContent } from "./copy";
@@ -103,6 +104,27 @@ describe("desktop sync", () => {
     expect((await local.listDocuments(p.id)).map((d) => d.title)).toEqual(["From a colleague"]);
     await reconcileProject(local, sync, p.id, remoteId);
     expect((await remote.listDocuments(remoteId)).map((d) => d.title)).toEqual(["From a colleague"]);
+  });
+
+  it("copies the images either side lacks, and leaves a server without images out", async () => {
+    const local = workspace();
+    const remote = workspace();
+    const sync = linker(remote);
+    const p = await local.createProject("Night Reel");
+    const png = (body: string) => new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), body], { type: "image/png" });
+    const here = await local.putImage(p.id, png("drawn here"));
+    const remoteId = await syncProjectToAccount(local, sync, p);
+    const there = await remote.putImage(remoteId, png("drawn there"));
+    await reconcileProject(local, sync, p.id, remoteId);
+    const hashes = (images: { hash: string }[]) => images.map((i) => i.hash).sort();
+    expect(hashes(await local.listImages(p.id))).toEqual([here.hash, there.hash].sort());
+    expect(hashes(await remote.listImages(remoteId))).toEqual([here.hash, there.hash].sort());
+
+    // A server without image storage answers not_found; syncing goes on.
+    remote.listImages = async () => { throw new ApiError(404, "not_found", "not available on this server"); };
+    await local.putImage(p.id, png("drawn later"));
+    await expect(reconcileProject(local, sync, p.id, remoteId)).resolves.toBeDefined();
+    expect(await local.listImages(p.id)).toHaveLength(3);
   });
 
   it("deletes a synced document everywhere", async () => {

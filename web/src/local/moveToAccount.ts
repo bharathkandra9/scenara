@@ -1,5 +1,6 @@
 import type { WorkspaceApi } from "../api/workspace";
-import { copyContent } from "../sync/copy";
+import { ApiError } from "../api/client";
+import { copyContent, copyImages } from "../sync/copy";
 import type { BrowserWorkspace } from "./browserWorkspace";
 
 /** Where each moved project and document now lives in the account. */
@@ -54,6 +55,12 @@ export async function moveToAccount(
       }
       moved.documents.set(doc.id, current.movedTo!);
       onProgress({ done: ++done, total });
+    }
+    // The project leaves the browser below, so its images must have gone first.
+    if ((await copyImages(browser, project.id, account, remoteProject)).left > 0) {
+      throw new ApiError(507, "unexpected_response",
+        `“${project.title}” has storyboard images, and this server can't store images, so they would be lost. ` +
+          "The project is still in this browser. Ask whoever runs the server to set up image storage, then try again.");
     }
     await store.deleteProject(project.id);
   }

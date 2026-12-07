@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import type { SceneBreakdown } from "../production/breakdown";
+import { removeFramesOf } from "./frames";
 
 // The shot list: the shots planned for each scene, in the order they're
 // meant to cut together, numbered from the scene (12A, 12B, ...).
@@ -82,8 +83,12 @@ export function setShotDone(doc: Y.Doc, id: string, done: boolean): void {
   shotMap(doc).get(id)?.set("done", done);
 }
 
+/** Deletes a shot and its storyboard frames. */
 export function removeShot(doc: Y.Doc, id: string): void {
-  shotMap(doc).delete(id);
+  doc.transact(() => {
+    shotMap(doc).delete(id);
+    removeFramesOf(doc, id);
+  });
 }
 
 /** Moves a shot one place earlier (-1) or later (1) within its scene. */

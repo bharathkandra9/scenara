@@ -131,3 +131,69 @@ func TestConfigErrorsDoNotLeakTheDatabasePassword(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestImagesAreOptional(t *testing.T) {
+	cfg, err := load(validEnv())
+	if err != nil || cfg.Images != nil {
+		t.Fatalf("images %+v, %v; want none", cfg.Images, err)
+	}
+	if cfg.MaxImageBytes != 5<<20 || cfg.MaxProjectImageBytes != 1<<30 {
+		t.Errorf("image limits %d, %d", cfg.MaxImageBytes, cfg.MaxProjectImageBytes)
+	}
+}
+
+func TestImageStorage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s3-secret")
+	if err := os.WriteFile(path, []byte("from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := validEnv()
+	env[EnvImagesEndpoint] = "s3.eu-west-1.amazonaws.com"
+	env[EnvImagesBucket] = "scenara-images"
+	env[EnvImagesPrefix] = "prod"
+	env[EnvImagesAccessKeyID] = "AKIA"
+	env[EnvImagesSecretKeyFile] = path
+	cfg, err := load(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := cfg.Images; i == nil || i.Bucket != "scenara-images" || i.Prefix != "prod/" || i.SecretAccessKey != "from-file" || i.Insecure {
+		t.Errorf("images %+v", cfg.Images)
+	}
+}
+
+func TestImageStorageMistakes(t *testing.T) {
+	full := func() map[string]string {
+		env := validEnv()
+		env[EnvImagesEndpoint] = "minio.internal:9000"
+		env[EnvImagesBucket] = "b"
+		env[EnvImagesAccessKeyID] = "id"
+		env[EnvImagesSecretKey] = "secret"
+		return env
+	}
+	tests := []struct {
+		name   string
+		change func(map[string]string)
+		want   string
+	}{
+		{"a bucket without an endpoint", func(e map[string]string) { delete(e, EnvImagesEndpoint) }, "partly configured"},
+		{"a URL for an endpoint", func(e map[string]string) { e[EnvImagesEndpoint] = "https://minio.internal" }, "no scheme or path"},
+		{"no bucket", func(e map[string]string) { delete(e, EnvImagesBucket) }, EnvImagesBucket},
+		{"no secret", func(e map[string]string) { delete(e, EnvImagesSecretKey) }, EnvImagesSecretKey},
+		{"an image bigger than a body", func(e map[string]string) { e[EnvMaxImageBytes] = "17000000" }, EnvMaxImageBytes},
+		{"an image bigger than a project", func(e map[string]string) { e[EnvMaxProjectImageBytes] = "1000" }, EnvMaxImageBytes},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := full()
+			tt.change(env)
+			_, err := load(env)
+			if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want one mentioning %q", err, tt.want)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret") && strings.Contains(err.Error(), "=secret") {
+				t.Error("the error shows the secret")
+			}
+		})
+	}
+}

@@ -18,7 +18,7 @@ import (
 )
 
 // newTestWorkspace returns a workspace service on a fresh SQLite database.
-func newTestWorkspace(t *testing.T) *workspace.Service {
+func newTestWorkspace(t *testing.T, configure ...func(*workspace.Options)) *workspace.Service {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), sqlite.Options{
 		Path: filepath.Join(t.TempDir(), "scenara.db"), BusyTimeout: 5 * time.Second,
@@ -31,7 +31,11 @@ func newTestWorkspace(t *testing.T) *workspace.Service {
 			t.Error(err)
 		}
 	})
-	return workspace.NewService(store, workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now})
+	opts := workspace.Options{FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now}
+	for _, c := range configure {
+		c(&opts)
+	}
+	return workspace.NewService(store, opts)
 }
 
 // asLocal is the guard tests use by default: every caller is the desktop's

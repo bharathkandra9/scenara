@@ -1,4 +1,4 @@
-import { CalendarDays, Camera, Clapperboard, ClipboardList, Wallet, Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2, Tag as TagIcon, X } from "lucide-react";
+import { CalendarDays, Camera, Clapperboard, ClipboardList, LayoutGrid, ListVideo, Wallet, Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2, Tag as TagIcon, X } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -13,6 +13,8 @@ import { elementKeys } from "../../production/schedule";
 import { ScheduleBoard } from "../../production/ScheduleBoard";
 import { BudgetView } from "../../production/BudgetView";
 import { ShotListView } from "../../board/ShotListView";
+import { StoryboardView } from "../../board/StoryboardView";
+import { ProjectImages } from "../../board/images";
 import { useDocVersion } from "../../story/useDocVersion";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../../sync/documentSync";
 import { useApp } from "../app/context";
@@ -185,12 +187,12 @@ function initialScenesOpen(): boolean {
   }
 }
 
-type Mode = "write" | "breakdown" | "schedule" | "budget" | "shots" | "pages";
+type Mode = "write" | "breakdown" | "schedule" | "budget" | "shots" | "storyboard" | "pages";
 /** Modes that show something other than the script, with the editor kept behind them. */
-const fullModes: readonly Mode[] = ["schedule", "budget", "shots"];
-/** The view bar groups the tools: Write, Production (breakdown, schedule, budget), Board (shots), Pages. */
+const fullModes: readonly Mode[] = ["schedule", "budget", "shots", "storyboard"];
+/** The view bar groups the tools: Write, Production (breakdown, schedule, budget), Board (shots, storyboard), Pages. */
 type ModeGroup = "write" | "production" | "board" | "pages";
-const groupOf = (m: Mode): ModeGroup => (m === "write" || m === "pages" ? m : m === "shots" ? "board" : "production");
+const groupOf = (m: Mode): ModeGroup => (m === "write" || m === "pages" ? m : m === "shots" || m === "storyboard" ? "board" : "production");
 
 interface WorkspaceProps {
   session: Session;
@@ -228,6 +230,17 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [exporting, setExporting] = useState(false);
 
   const remote = session.remote;
+  // The project's images. On the desktop, a project synced with an account
+  // also keeps them there. Undefined where the workspace stores none.
+  const remoteProject = desktop?.signedIn ? desktop.links.projects[project.id] : undefined;
+  const remoteImagesApi = desktop?.client.remote;
+  const images = useMemo(
+    () => (me.images
+      ? new ProjectImages({ api, project: project.id }, remoteProject && remoteImagesApi ? { api: remoteImagesApi, project: remoteProject } : undefined)
+      : undefined),
+    [me.images, api, project.id, remoteProject, remoteImagesApi],
+  );
+  useEffect(() => () => images?.dispose(), [images]);
   const { live, connected, accessEnded } = useLiveUpdates(session);
   useEffect(() => () => clearTimeout(projectionTimer.current), []);
 
@@ -446,6 +459,13 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
                 <ToggleGroup.Item value="budget"><Wallet size={13} aria-hidden />Budget</ToggleGroup.Item>
               </ToggleGroup.Root>
             )}
+            {groupOf(mode) === "board" && (
+              <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="Board tool"
+                onValueChange={(v) => v && setMode(v as Mode)}>
+                <ToggleGroup.Item value="shots"><ListVideo size={13} aria-hidden />Shots</ToggleGroup.Item>
+                <ToggleGroup.Item value="storyboard"><LayoutGrid size={13} aria-hidden />Storyboard</ToggleGroup.Item>
+              </ToggleGroup.Root>
+            )}
             {!scenesOpen && <IconButton icon={ListTree} label="Show scenes and characters" keys={[modKey, "\\"]} size="sm" onClick={toggleScenes} />}
             {mode === "write" && !readOnly && (
               <Select<ElementType>
@@ -504,6 +524,10 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             )}
             {mode === "shots" && (
               <ShotListView doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} onReveal={reveal} />
+            )}
+            {mode === "storyboard" && (
+              <StoryboardView doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded}
+                images={images} onReveal={reveal} onShowShots={() => setMode("shots")} />
             )}
             {mode === "budget" && (
               <BudgetView doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} />

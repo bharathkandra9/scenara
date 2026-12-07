@@ -140,10 +140,72 @@ export function num(n: number): string {
  * built-in fonts the streams use, by resource name: { F1: "Courier" }.
  */
 export function writePdf(contents: string[], title: string, fonts: Record<string, string> = { F1: "Courier" }): string {
-  return new PdfWriter().write(contents.length > 0 ? contents : [""], title, fonts);
+  return writePdfDocument({ pages: contents.map((content) => ({ content })), title, fonts });
 }
 
-/** The minimum of PDF 1.4: a catalog, a page tree, the fonts and the pages. */
+/** A JPEG to place on pages. */
+export interface PdfImage {
+  width: number;
+  height: number;
+  jpeg: Uint8Array;
+}
+
+export interface PdfPage {
+  content: string;
+  /** The images the content draws, by resource name. */
+  images?: string[];
+}
+
+export interface PdfDocument {
+  pages: PdfPage[];
+  title: string;
+  fonts: Record<string, string>;
+  /** In points; US Letter portrait when left out. */
+  width?: number;
+  height?: number;
+  /** Images by resource name, each stored once however many pages use it. */
+  images?: Record<string, PdfImage>;
+}
+
+/** Writes a PDF with any page size and, optionally, JPEG images. */
+export function writePdfDocument(doc: PdfDocument): string {
+  return new PdfWriter().write({ ...doc, pages: doc.pages.length > 0 ? doc.pages : [{ content: "" }] });
+}
+
+/**
+ * Encodes bytes as ASCII85, so a PDF with images stays plain ASCII (it
+ * grows by a quarter, against double for hex).
+ */
+export function ascii85(bytes: Uint8Array): string {
+  const out: string[] = [];
+  let line = "";
+  const push = (chunk: string) => {
+    line += chunk;
+    if (line.length >= 76) {
+      out.push(line);
+      line = "";
+    }
+  };
+  for (let i = 0; i < bytes.length; i += 4) {
+    const n = Math.min(4, bytes.length - i);
+    const word = (((bytes[i] ?? 0) << 24) | ((bytes[i + 1] ?? 0) << 16) | ((bytes[i + 2] ?? 0) << 8) | (bytes[i + 3] ?? 0)) >>> 0;
+    if (word === 0 && n === 4) {
+      push("z");
+      continue;
+    }
+    const digits = new Array<string>(5);
+    let v = word;
+    for (let d = 4; d >= 0; d--) {
+      digits[d] = String.fromCharCode(33 + (v % 85));
+      v = Math.floor(v / 85);
+    }
+    push(digits.slice(0, n + 1).join(""));
+  }
+  out.push(line + "~>");
+  return out.join("\n");
+}
+
+/** The minimum of PDF 1.4: a catalog, a page tree, the fonts, any images and the pages. */
 class PdfWriter {
   private readonly objects: string[] = [];
 
@@ -152,23 +214,37 @@ class PdfWriter {
     return this.objects.length; // object numbers start at 1
   }
 
-  write(contents: string[], title: string, fonts: Record<string, string>): string {
+  write(doc: PdfDocument): string {
+    const width = doc.width ?? pageWidth;
+    const height = doc.height ?? pageHeight;
     const catalog = this.add(""); // filled in once the page tree's number is known
     const pagesRef = this.add("");
-    const fontRefs = Object.entries(fonts)
+    const fontRefs = Object.entries(doc.fonts)
       .map(([name, base]) => `/${name} ${this.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${base} /Encoding /WinAnsiEncoding >>`)} 0 R`)
       .join(" ");
+    const imageRefs = new Map<string, number>();
+    for (const [name, image] of Object.entries(doc.images ?? {})) {
+      const data = ascii85(image.jpeg);
+      imageRefs.set(name, this.add(
+        `<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB ` +
+          `/BitsPerComponent 8 /Filter [/ASCII85Decode /DCTDecode] /Length ${data.length} >>\nstream\n${data}\nendstream`,
+      ));
+    }
     const kids: number[] = [];
-    for (const content of contents) {
-      const stream = this.add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    for (const page of doc.pages) {
+      const stream = this.add(`<< /Length ${page.content.length} >>\nstream\n${page.content}\nendstream`);
+      const xobjects = (page.images ?? [])
+        .filter((name) => imageRefs.has(name))
+        .map((name) => `/${name} ${imageRefs.get(name)} 0 R`)
+        .join(" ");
       kids.push(this.add(
-        `<< /Type /Page /Parent ${pagesRef} 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] ` +
-          `/Resources << /Font << ${fontRefs} >> >> /Contents ${stream} 0 R >>`,
+        `<< /Type /Page /Parent ${pagesRef} 0 R /MediaBox [0 0 ${num(width)} ${num(height)}] ` +
+          `/Resources << /Font << ${fontRefs} >>${xobjects ? ` /XObject << ${xobjects} >>` : ""} >> /Contents ${stream} 0 R >>`,
       ));
     }
     this.objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRef} 0 R >>`;
     this.objects[pagesRef - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
-    const info = this.add(`<< /Title (${pdfString(title)}) /Producer (SCENARA) >>`);
+    const info = this.add(`<< /Title (${pdfString(doc.title)}) /Producer (SCENARA) >>`);
 
     let out = "%PDF-1.4\n";
     const offsets: number[] = [];

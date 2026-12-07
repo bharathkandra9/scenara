@@ -1,4 +1,5 @@
-import { ApiError, toBase64, type DocumentKind, type DocumentMeta, type Me, type Project, type SyncState } from "../api/client";
+import { ApiError, toBase64, type DocumentKind, type DocumentMeta, type ImageInfo, type Me, type Project, type SyncState } from "../api/client";
+import { maxImageBytes, sha256Hex, sniffImage, validHash, type ImageType } from "../api/imageBytes";
 import type { Conversions, WorkspaceApi } from "../api/workspace";
 import type { BrowserStore, StoredDocument, StoredProject } from "./browserStore";
 
@@ -31,7 +32,7 @@ export class BrowserWorkspace implements WorkspaceApi {
   ) {}
 
   async me(): Promise<Me> {
-    return { user: null, accounts: false, live: false };
+    return { user: null, accounts: false, live: false, images: true };
   }
 
   // Sharing needs an account.
@@ -125,6 +126,31 @@ export class BrowserWorkspace implements WorkspaceApi {
   // server-side features.
   async compact(): Promise<void> {}
   async putProjection(): Promise<void> {}
+
+  async listImages(projectId: string): Promise<ImageInfo[]> {
+    await this.project(projectId);
+    const images = await this.store.images(projectId);
+    return images
+      .map((i) => ({ hash: i.hash, contentType: i.contentType as ImageType, size: i.data.length }))
+      .sort((a, b) => a.hash.localeCompare(b.hash));
+  }
+
+  async putImage(projectId: string, image: Blob): Promise<ImageInfo> {
+    await this.project(projectId);
+    const data = new Uint8Array(await image.arrayBuffer());
+    const contentType = sniffImage(data);
+    if (!contentType) throw new ApiError(400, "invalid_request", "an image must be a PNG or a JPEG");
+    if (data.length > maxImageBytes) throw new ApiError(413, "body_too_large", `an image may be at most ${maxImageBytes} bytes`);
+    const hash = await sha256Hex(data);
+    await this.store.putImage({ projectId, hash, contentType, data });
+    return { hash, contentType, size: data.length };
+  }
+
+  async getImage(projectId: string, hash: string): Promise<Blob> {
+    const image = validHash(hash) ? await this.store.image(projectId, hash) : undefined;
+    if (!image) throw notFound("image");
+    return new Blob([image.data as BlobPart], { type: image.contentType });
+  }
 
   importFountain(text: string) { return this.conversions.importFountain(text); }
   exportFountain(...args: Parameters<Conversions["exportFountain"]>) { return this.conversions.exportFountain(...args); }

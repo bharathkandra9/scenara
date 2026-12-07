@@ -11,12 +11,14 @@ export interface DialogProps {
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** Extra classes for the dialog, for one that needs its own size. */
+  className?: string;
   /** Wraps body and footer in a form, so Enter submits. */
   onSubmit?: (event: FormEvent) => void;
 }
 
 /** A modal dialog: focus is trapped inside and Escape closes it. */
-export function Dialog({ open, onOpenChange, title, description, children, footer, wide, onSubmit }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, wide, className, onSubmit }: DialogProps) {
   const inner = (
     <>
       {children && <div className="dialog-body">{children}</div>}
@@ -27,7 +29,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="dialog-overlay" />
-        <D.Content className={wide ? "dialog dialog-wide" : "dialog"} {...(description ? {} : { "aria-describedby": undefined })}>
+        <D.Content className={["dialog", wide && "dialog-wide", className].filter(Boolean).join(" ")} {...(description ? {} : { "aria-describedby": undefined })}>
           <div className="dialog-header">
             <div>
               <D.Title className="dialog-title">{title}</D.Title>
