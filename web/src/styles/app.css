@@ -166,6 +166,24 @@
 .editor-bar .divider { width: 1px; height: 1.25rem; background: var(--border); margin: 0 var(--space-1); }
 .desk > * { zoom: var(--page-zoom, 1); }
 .desk { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-8) var(--space-6) var(--space-12); scroll-padding-top: var(--space-8); }
+/* Find and replace, under the editor bar */
+.find-bar {
+  display: grid; gap: var(--space-2); flex: none; padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border); background: var(--bg-surface);
+}
+.find-row { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.find-row .spacer { flex: 1; }
+.find-row .divider { width: 1px; height: 1.25rem; background: var(--border); margin: 0 var(--space-1); }
+.find-field { position: relative; flex: 0 1 22rem; min-width: 12rem; margin-right: var(--space-1); }
+.find-field .input { height: var(--control-height); padding-right: 5.5rem; }
+.find-field .input::-webkit-search-cancel-button { display: none; }
+.find-count {
+  position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%);
+  font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.search-match { background: color-mix(in srgb, var(--warning) 30%, transparent); border-radius: 1px; }
+.search-match.current { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: 1px solid var(--accent); }
+
 .status-bar {
   display: flex; align-items: center; gap: var(--space-4); flex: none; height: 1.875rem; padding: 0 var(--space-4);
   border-top: 1px solid var(--border); background: var(--bg-surface); font-size: var(--text-xs); color: var(--fg-subtle);

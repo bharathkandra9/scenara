@@ -35,6 +35,7 @@
 }
 .icon-btn:hover:not(:disabled), .icon-btn[data-state="open"] { background: var(--bg-hover); color: var(--fg); }
 .icon-btn-sm { width: 1.75rem; height: 1.75rem; }
+.icon-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 
 /* ---- Form fields -------------------------------------------------------- */
 .field { display: grid; gap: var(--space-1); }
