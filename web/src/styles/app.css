@@ -547,3 +547,55 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
   .call-field.wide { grid-template-columns: 1fr; }
   .call-sheet { padding: var(--space-4); }
 }
+
+/* Budget. */
+.budget { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; }
+.budget > * { width: 100%; max-width: 60rem; margin: 0 auto; }
+.budget-toolbar { display: flex; align-items: center; gap: var(--space-2); }
+.budget-toolbar > :first-child { width: 6.5rem; margin-right: auto; }
+.budget-top, .budget-section { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4) var(--space-5); }
+.budget h2 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.budget-top h2 { margin-bottom: var(--space-3); }
+.budget-totals { width: 100%; max-width: 28rem; border-collapse: collapse; font-size: var(--text-sm); }
+.budget-totals th { text-align: left; font-weight: normal; padding: var(--space-1) 0; }
+.budget-totals td { text-align: right; font-variant-numeric: tabular-nums; }
+.budget-subtotal th, .budget-subtotal td { border-top: 1px solid var(--border); padding-top: var(--space-2); }
+.budget-grand th, .budget-grand td { border-top: 2px solid var(--fg); padding-top: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.budget-contingency { display: inline-flex; align-items: center; gap: var(--space-2); }
+.budget-contingency .input { width: 4rem; height: 1.75rem; text-align: right; }
+.budget-warning { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--warning); }
+.budget-section { display: grid; gap: var(--space-3); }
+.budget-section > header { display: flex; justify-content: space-between; align-items: baseline; }
+.budget-section > header span { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.budget-section > .btn { justify-self: start; }
+.budget-account { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.budget-account-head { display: flex; align-items: center; gap: var(--space-2); min-height: 2rem; }
+.budget-account-name {
+  flex: 1; min-width: 0; padding: var(--space-1) var(--space-2); margin-left: calc(-1 * var(--space-2));
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: var(--weight-semibold); color: var(--fg);
+}
+input.budget-account-name:hover { border-color: var(--border); }
+input.budget-account-name:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.budget-account-total { font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.budget-lines { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin-top: var(--space-1); }
+.budget-lines th { text-align: left; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--fg-subtle); padding: var(--space-1); }
+.budget-lines th[data-numeric] { text-align: right; }
+.budget-lines td { padding: 2px var(--space-1); }
+.budget-lines .input { height: 1.875rem; width: 100%; }
+.budget-lines td[data-field="description"] { width: 40%; }
+.budget-lines td[data-field="amount"], .budget-lines td[data-field="x"] { width: 4.5rem; }
+.budget-lines td[data-field="unit"] { width: 6rem; }
+.budget-lines td[data-field="rate"] { width: 7rem; }
+.budget-lines td[data-field="amount"] .input, .budget-lines td[data-field="x"] .input, .budget-lines td[data-field="rate"] .input { text-align: right; }
+.budget-lines .input[aria-invalid] { border-color: var(--warning); }
+.budget-line-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.budget-lines tr[data-invalid] .budget-line-total { color: var(--warning); }
+.budget-add-line {
+  display: inline-flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--text-sm); color: var(--fg-muted);
+}
+.budget-add-line:hover { background: var(--bg-hover); color: var(--fg); }
+@media (max-width: 860px) {
+  .budget { padding: var(--space-3); }
+  .budget-lines td[data-field="unit"], .budget-lines th:nth-child(3) { display: none; }
+}
