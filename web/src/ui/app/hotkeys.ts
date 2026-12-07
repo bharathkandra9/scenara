@@ -4,7 +4,11 @@ import { useEffect, useRef } from "react";
  * Parses a shortcut such as "mod+\\", "shift+?" or "n". "mod" is ⌘ on Apple
  * platforms and Ctrl elsewhere.
  */
-export function matchesShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">, shortcut: string, apple: boolean): boolean {
+export function matchesShortcut(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey"> & { shiftKey?: boolean },
+  shortcut: string,
+  apple: boolean,
+): boolean {
   const parts = shortcut.toLowerCase().split("+");
   const key = parts.pop()!;
   const mod = parts.includes("mod");
@@ -13,6 +17,9 @@ export function matchesShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "
   if (mod !== modDown || alt !== event.altKey) return false;
   // Ctrl on Apple platforms is never part of our shortcuts.
   if (apple && event.ctrlKey) return false;
+  // Shift matters for letters (⌘F is not ⌘⇧F). Other keys, such as "?",
+  // already need Shift on some keyboards to be typed at all.
+  if (/^[a-z]$/.test(key) && parts.includes("shift") !== Boolean(event.shiftKey)) return false;
   return event.key.toLowerCase() === key;
 }
 

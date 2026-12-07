@@ -1,4 +1,4 @@
-import { Columns2, Download, Ellipsis, FileDown, FileText, Keyboard, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
+import { Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -254,10 +254,12 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   // Find and replace. ⌘F opens the bar (or refocuses it), starting from the
   // selected text; it searches the editor, so it switches to Write.
   const [finding, setFinding] = useState<{ text: string; seq: number } | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
   const [searchStatus, setSearchStatus] = useState<SearchStatus>({ count: 0, current: -1 });
   const [dual, setDual] = useState<DualState>({ inSpeech: false, on: false, available: false });
   const openFind = useCallback(() => {
     setMode("write");
+    setFocusMode(false); // the find bar is part of what focus mode hides
     // From the editor, start from its selection; from the bar itself, keep
     // what is being searched for.
     const inBar = document.activeElement?.closest(".find-bar") != null;
@@ -270,6 +272,38 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
     editorRef.current?.focus();
   }, []);
   useHotkey("mod+f", openFind);
+
+  // Focus mode: only the page. Everything else (sidebar, bars, scenes) is
+  // hidden by CSS while the root carries data-focus; warnings stay visible.
+  const toggleFocus = useCallback(() => {
+    setFocusMode((on) => {
+      if (!on) {
+        setMode("write");
+        setFinding(null);
+        editorRef.current?.find({ text: "" });
+      }
+      return !on;
+    });
+    requestAnimationFrame(() => editorRef.current?.focus());
+  }, []);
+  useHotkey("mod+shift+f", toggleFocus);
+  useEffect(() => {
+    if (!focusMode) return;
+    const root = document.documentElement;
+    root.dataset.focus = "";
+    // Escape leaves, unless it is closing a menu or dialog. (The editor
+    // marks every Escape as handled, so that cannot be the test.)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")) return;
+      setFocusMode(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      delete root.dataset.focus;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [focusMode]);
   const onFind = useCallback((q: SearchQuery) => editorRef.current?.find(q), []);
   const onNext = useCallback((step: 1 | -1) => editorRef.current?.findNext(step), []);
   const onReplace = useCallback((r: string) => editorRef.current?.replace(r), []);
@@ -355,6 +389,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         </Menu>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
+          <MenuItem icon={Focus} onSelect={toggleFocus} keys={[modKey, "⇧", "F"]}>Focus mode</MenuItem>
           <MenuItem icon={SearchIcon} onSelect={openFind} keys={findKeys}>{readOnly ? "Find" : "Find and replace"}</MenuItem>
           <MenuSeparator />
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>Export as PDF</MenuItem>
@@ -383,6 +418,11 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         </div>
       )}
 
+      {focusMode && (
+        <button type="button" className="focus-exit" onClick={toggleFocus}>
+          <Minimize2 size={14} aria-hidden />Exit focus mode
+        </button>
+      )}
       <div className="workspace">
         <SceneNavigator scenes={scenes} hidden={!scenesOpen} readOnly={readOnly} onReveal={reveal} onClose={toggleScenes} />
         <div className="workspace-main">
@@ -410,6 +450,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
               <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
             </ToggleGroup.Root>
             <div className="editor-bar-end">
+              <IconButton icon={Focus} label="Focus mode" keys={[modKey, "⇧", "F"]} size="sm" onClick={toggleFocus} />
               <IconButton icon={SearchIcon} label={readOnly ? "Find" : "Find and replace"} keys={findKeys} size="sm" onClick={openFind} />
             </div>
           </div>
