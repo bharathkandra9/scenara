@@ -20,7 +20,7 @@ const groups: { title: string; rows: [string, string[]][] }[] = [
       ["Change element type", ["Tab"]],
       ["Previous element type", ["Shift", "Tab"]],
       ["Line break within an element", ["Shift", "Enter"]],
-      ["Show or hide scenes", [modKey, "\\"]],
+      ["Show or hide scenes and characters", [modKey, "\\"]],
       ["Find and replace", [modKey, "F"]],
       ["Dual dialogue", [modKey, "D"]],
       ["Focus mode", [modKey, "Shift", "F"]],

@@ -25,8 +25,8 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { PagesView } from "../PagesView";
 import { errorMessage, type AsyncState } from "../useAsync";
 import { LiveState, SaveState } from "../workspace/indicators";
-import { runtimeLabel, sceneOutline, wordCount } from "../workspace/outline";
-import { SceneNavigator } from "../workspace/SceneNavigator";
+import { characterList, runtimeLabel, sceneOutline, wordCount } from "../workspace/outline";
+import { SceneNavigator, type OutlineView } from "../workspace/SceneNavigator";
 import { FindBar, findKeys } from "../workspace/FindBar";
 import type { SearchQuery, SearchStatus } from "../../editor/search";
 import type { DualState } from "../../editor/behaviour";
@@ -209,6 +209,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [elements, setElements] = useState<Element[]>([]);
   const [type, setType] = useState<ElementType>("action");
   const [scenesOpen, setScenesOpen] = useState(initialScenesOpen);
+  const [outlineView, setOutlineView] = useState<OutlineView>("scenes");
   const [connected, setConnected] = useState(false);
   const [accessEnded, setAccessEnded] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -314,6 +315,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
 
   const pages = useMemo(() => paginate(rules, elements), [rules, elements]);
   const scenes = useMemo(() => sceneOutline(elements), [elements]);
+  const characters = useMemo(() => characterList(elements), [elements]);
   const words = useMemo(() => wordCount(elements), [elements]);
 
   const onChange = useCallback((next: Element[]) => {
@@ -395,7 +397,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>Export as PDF</MenuItem>
           <MenuItem icon={Download} onSelect={() => void exportFountain()}>Export as Fountain</MenuItem>
           <MenuSeparator />
-          <MenuItem icon={ListTree} onSelect={toggleScenes} keys={[modKey, "\\"]}>{scenesOpen ? "Hide scenes" : "Show scenes"}</MenuItem>
+          <MenuItem icon={ListTree} onSelect={toggleScenes} keys={[modKey, "\\"]}>{scenesOpen ? "Hide scenes and characters" : "Show scenes and characters"}</MenuItem>
           <MenuItem icon={Keyboard} onSelect={showShortcuts} keys={["?"]}>Keyboard shortcuts</MenuItem>
         </Menu>
       </Topbar>
@@ -424,11 +426,11 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         </button>
       )}
       <div className="workspace">
-        <SceneNavigator scenes={scenes} hidden={!scenesOpen} readOnly={readOnly} onReveal={reveal} onClose={toggleScenes} />
+        <SceneNavigator scenes={scenes} characters={characters} view={outlineView} onViewChange={setOutlineView} hidden={!scenesOpen} readOnly={readOnly} onReveal={reveal} onClose={toggleScenes} />
         <div className="workspace-main">
           <div className="editor-bar">
             <div className="editor-bar-start">
-            {!scenesOpen && <IconButton icon={ListTree} label="Show scenes" keys={[modKey, "\\"]} size="sm" onClick={toggleScenes} />}
+            {!scenesOpen && <IconButton icon={ListTree} label="Show scenes and characters" keys={[modKey, "\\"]} size="sm" onClick={toggleScenes} />}
             {mode === "write" && !readOnly && (
               <Select<ElementType>
                 label="Element type"

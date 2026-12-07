@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runtimeLabel, sceneOutline, wordCount } from "./outline";
+import { characterList, characterName, runtimeLabel, sceneOutline, wordCount } from "./outline";
 
 describe("sceneOutline", () => {
   it("lists scene headings with their written or sequential numbers", () => {
@@ -13,6 +13,41 @@ describe("sceneOutline", () => {
       { index: 0, heading: "INT. BOOTH - NIGHT", number: "1" },
       { index: 2, heading: "EXT. STREET", number: "5A" },
       { index: 3, heading: "Untitled scene", number: "3" },
+    ]);
+  });
+});
+
+describe("characterName", () => {
+  it("drops extensions and spacing and upper-cases, like the Go engine", () => {
+    expect(characterName("Maya (V.O.)")).toBe("MAYA");
+    expect(characterName("  ben   (cont'd) ")).toBe("BEN");
+    expect(characterName("DR.  ROSE (O.S.) (CONT'D)")).toBe("DR. ROSE");
+    expect(characterName("(V.O.)")).toBe("");
+  });
+});
+
+describe("characterList", () => {
+  it("counts speeches and scenes, most speeches first, then by name", () => {
+    const list = characterList([
+      { type: "character", text: "ANA" }, // before any heading
+      { type: "dialogue", text: "Hi." },
+      { type: "scene_heading", text: "INT. BOOTH - NIGHT" },
+      { type: "character", text: "Maya" },
+      { type: "dialogue", text: "Late." },
+      { type: "character", text: "BEN" },
+      { type: "dialogue", text: "No." },
+      { type: "character", text: "MAYA (CONT'D)" },
+      { type: "dialogue", text: "Very." },
+      { type: "scene_heading", text: "EXT. STREET - NIGHT" },
+      { type: "character", text: "MAYA (V.O.)" },
+      { type: "dialogue", text: "Run." },
+      { type: "character", text: "(O.S.)" },
+      { type: "action", text: "MAYA runs." },
+    ]);
+    expect(list).toEqual([
+      { name: "MAYA", speeches: 3, scenes: 2, cues: [3, 7, 10] },
+      { name: "ANA", speeches: 1, scenes: 1, cues: [0] },
+      { name: "BEN", speeches: 1, scenes: 1, cues: [5] },
     ]);
   });
 });
