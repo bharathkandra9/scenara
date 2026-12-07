@@ -8,6 +8,8 @@ import { currentType, dualState, ScreenplayBehaviour, setType, toggleDual, type 
 import { docToElements } from "./model";
 import { schemaExtensions, yFragmentName } from "./schema";
 import { Search, searchCommands, searchStatus, type SearchQuery, type SearchStatus } from "./search";
+import type { TextRange } from "../production/breakdown";
+import { BreakdownTags, selectionRange } from "./tags";
 import { elementCss } from "./styles";
 
 /** What the surrounding workspace can ask of the editor. */
@@ -31,6 +33,9 @@ export interface EditorHandle {
   selectedText(): string;
 }
 
+/** Where the selection is, for tagging: null when it spans elements. */
+export type EditorSelection = TextRange | null;
+
 export interface ScreenplayEditorProps {
   doc: Y.Doc;
   rules: Rules;
@@ -44,10 +49,12 @@ export interface ScreenplayEditorProps {
   onDualChange?: (state: DualState) => void;
   /** Called when the number of matches or the current match changes. */
   onSearchChange?: (status: SearchStatus) => void;
+  /** Called when the selection moves, with where it is. */
+  onSelectionChange?: (selection: EditorSelection) => void;
   ref?: Ref<EditorHandle>;
 }
 
-export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, onDualChange, onSearchChange, ref }: ScreenplayEditorProps) {
+export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, onDualChange, onSearchChange, onSelectionChange, ref }: ScreenplayEditorProps) {
   const editor = useEditor(
     {
       extensions: [
@@ -55,6 +62,7 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
         Collaboration.configure({ document: doc, field: yFragmentName }),
         ScreenplayBehaviour.configure({ rules }),
         Search,
+        BreakdownTags.configure({ doc }),
       ],
       // Create the editor after render: binding to the Y.Doc fires an update
       // straight away, which must not reach the parent mid-render.
@@ -88,6 +96,15 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
   useEffect(() => {
     if (search) onSearchChange?.(search);
   }, [search, onSearchChange]);
+
+  const selection = useEditorState({
+    editor,
+    selector: ({ editor }) => (editor ? selectionRange(editor.state) : null),
+    equalityFn: (a, b) => a === b || (a !== null && b !== null && a.element === b.element && a.from === b.from && a.to === b.to),
+  });
+  useEffect(() => {
+    if (selection !== undefined) onSelectionChange?.(selection);
+  }, [selection, onSelectionChange]);
 
   useImperativeHandle(ref, () => ({
     setType(next) {

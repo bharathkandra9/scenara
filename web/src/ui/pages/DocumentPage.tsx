@@ -1,4 +1,4 @@
-import { Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
+import { ClipboardList, Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Minimize2, Search as SearchIcon, ListTree, Pencil, Share2, Tag as TagIcon, X } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -6,7 +6,10 @@ import { currentFormatVersion, elementTypes, loadRules, paginate, type Element, 
 import { readTitlePage } from "../../editor/model";
 import { screenplayPdf, unsupportedCharacters } from "../../export/pdf";
 import { elementLabels } from "../../editor/labels";
-import { ScreenplayEditor, type EditorHandle } from "../../editor/ScreenplayEditor";
+import { ScreenplayEditor, type EditorHandle, type EditorSelection } from "../../editor/ScreenplayEditor";
+import { addTag, categoryLabels, readTags, removeTag, sceneBreakdowns, tagAt, tagCategories, type Tag, type TagCategory } from "../../production/breakdown";
+import { BreakdownPanel } from "../../production/BreakdownPanel";
+import { useDocVersion } from "../../story/useDocVersion";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../../sync/documentSync";
 import { useApp } from "../app/context";
 import { plural } from "../app/format";
@@ -193,7 +196,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const rules = useMemo(() => loadRules(currentFormatVersion), []);
   const editorRef = useRef<EditorHandle>(null);
   const deskRef = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<"write" | "pages">("write");
+  const [mode, setMode] = useState<"write" | "breakdown" | "pages">("write");
   useFitPage(deskRef, mode);
   const projectionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -229,7 +232,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [searchStatus, setSearchStatus] = useState<SearchStatus>({ count: 0, current: -1 });
   const [dual, setDual] = useState<DualState>({ inSpeech: false, on: false, available: false });
   const openFind = useCallback(() => {
-    setMode("write");
+    setMode((m) => (m === "pages" ? "write" : m));
     setFocusMode(false); // the find bar is part of what focus mode hides
     // From the editor, start from its selection; from the bar itself, keep
     // what is being searched for.
@@ -288,6 +291,33 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const characters = useMemo(() => characterList(elements), [elements]);
   const words = useMemo(() => wordCount(elements), [elements]);
 
+  // The breakdown: tags beside the text, gathered scene by scene.
+  const [selection, setSelection] = useState<EditorSelection>(null);
+  const docVersion = useDocVersion(sync.doc);
+  const breakdown = mode === "breakdown";
+  // docVersion is what tells this to read the tags again.
+  const tags = useMemo(() => (breakdown ? readTags(sync.doc) : []), [breakdown, sync.doc, docVersion]);
+  const breakdownScenes = useMemo(
+    () => (breakdown ? sceneBreakdowns(elements, tags, pages, rules.page.linesPerPage) : []),
+    [breakdown, elements, tags, pages, rules],
+  );
+  const currentScene = selection ? breakdownScenes.findLastIndex((s) => s.element <= selection.element) : 0;
+  const tagUnder = selection ? tagAt(tags, selection) : undefined;
+  const canTag = !readOnly && !accessEnded && selection !== null && selection.to > selection.from;
+  const tag = (category: TagCategory) => {
+    if (!selection) return;
+    const result = addTag(sync.doc, category, selection);
+    if (!result.ok) {
+      toast.show("info", result.reason === "lines" ? "Tag words on one line" : "Select the words to tag",
+        result.reason === "lines" ? "A tag can’t run across a line break." : "Then choose what they are.");
+    }
+    // After the menu has closed and handed focus back to its button.
+    setTimeout(() => editorRef.current?.focus(), 0);
+  };
+  const untag = (remove: Tag[]) => {
+    sync.doc.transact(() => remove.forEach((t) => removeTag(sync.doc, t.id)));
+  };
+
   const onChange = useCallback((next: Element[]) => {
     setElements(next);
     if (readOnly) return;
@@ -303,7 +333,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   }, [readOnly, sync, rules]);
 
   const reveal = (index: number) => {
-    if (mode !== "write") setMode("write");
+    if (mode === "pages") setMode("write");
     // Let the editor become visible before scrolling to it.
     requestAnimationFrame(() => editorRef.current?.revealElement(index));
   };
@@ -398,6 +428,18 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
                 options={elementTypes.map((t, i) => ({ value: t, label: elementLabels[t], description: `${modKey}${i + 1}` }))}
               />
             )}
+            {breakdown && !readOnly && !accessEnded && (
+              <Menu trigger={<Button size="sm" icon={TagIcon} disabled={!canTag}>Tag</Button>} label="Tag the selected words as" align="start">
+                {tagCategories.map((c) => (
+                  <MenuItem key={c} onSelect={() => tag(c)}><span className="tag-swatch" data-tag={c} aria-hidden />{categoryLabels[c]}</MenuItem>
+                ))}
+              </Menu>
+            )}
+            {breakdown && !readOnly && !accessEnded && tagUnder && (
+              <Button size="sm" variant="ghost" icon={X} onClick={() => { untag([tagUnder]); editorRef.current?.focus(); }}>
+                Untag “{tagUnder.text.length > 24 ? `${tagUnder.text.slice(0, 23)}…` : tagUnder.text}”
+              </Button>
+            )}
             {mode === "write" && !readOnly && dual.inSpeech && (
               <IconButton icon={Columns2} size="sm" keys={[modKey, "D"]} aria-pressed={dual.on} disabled={!dual.available}
                 label={dual.on ? "Dual dialogue: on" : dual.available ? "Dual dialogue: beside the speech above" : "Dual dialogue needs a speech just above"}
@@ -405,8 +447,9 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             )}
             </div>
             <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="View"
-              onValueChange={(v) => v && setMode(v as "write" | "pages")}>
+              onValueChange={(v) => v && setMode(v as "write" | "breakdown" | "pages")}>
               <ToggleGroup.Item value="write"><Pencil size={13} aria-hidden />Write</ToggleGroup.Item>
+              <ToggleGroup.Item value="breakdown"><ClipboardList size={13} aria-hidden />Breakdown</ToggleGroup.Item>
               <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
             </ToggleGroup.Root>
             <div className="editor-bar-end">
@@ -418,11 +461,18 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             <FindBar initial={finding} status={searchStatus} canReplace={!readOnly && !accessEnded}
               onFind={onFind} onNext={onNext} onReplace={onReplace} onReplaceAll={onReplaceAll} onClose={closeFind} />
           )}
-          <div className="desk" ref={deskRef}>
-            <div hidden={mode !== "write"}>
-              <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} />
+          <div className="desk-row">
+            <div className="desk" ref={deskRef} data-breakdown={breakdown || undefined}>
+              <div hidden={mode === "pages"}>
+                <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange}
+                  onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} onSelectionChange={setSelection} />
+              </div>
+              {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
             </div>
-            {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
+            {breakdown && (
+              <BreakdownPanel scenes={breakdownScenes} current={currentScene} editable={!readOnly && !accessEnded}
+                onRemove={untag} onReveal={reveal} />
+            )}
           </div>
           <footer className="status-bar">
             <span>{plural(scenes.length, "scene")}</span>
@@ -430,6 +480,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             <span>{plural(words, "word")}</span>
             <span className="wide-only" title="Estimated at a minute a page">Runtime {runtimeLabel(pages.length)}</span>
             <span className="spacer" />
+            {breakdown && <span className="wide-only">{plural(tags.length, "tag")}</span>}
             {mode === "write" && !readOnly && <span className="wide-only">{elementLabels[type]}{dual.on ? " · Dual dialogue" : ""}</span>}
             <span className="wide-only">Format v{rules.version}</span>
           </footer>
