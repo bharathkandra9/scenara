@@ -377,6 +377,27 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
 .card-move { display: flex; gap: var(--space-2); }
 .card-delete { justify-self: start; color: var(--danger); }
 @media (max-width: 1100px) { .outline-body { grid-template-columns: 1fr; } .card-detail { width: auto; position: static; } }
+/* Timeline and research: entries opened in place. The timeline hangs on a rail. */
+.story-entries { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.story-entries[data-list="timeline"] { padding-left: var(--space-5); border-left: 2px solid var(--border); margin-left: var(--space-1); }
+.story-entries[data-list="timeline"] .story-entry { position: relative; }
+.story-entries[data-list="timeline"] .story-entry::before {
+  content: ""; position: absolute; left: calc(-1 * var(--space-5) - 6px); top: var(--space-4);
+  width: 10px; height: 10px; border-radius: 50%; background: var(--bg-surface); border: 2px solid var(--accent);
+}
+.story-entry-view {
+  display: grid; gap: var(--space-1); width: 100%; padding: var(--space-3); text-align: left;
+  background: transparent; border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.story-entry-view:hover { background: var(--bg-hover); }
+.story-entry-head { font-weight: var(--weight-semibold); font-size: var(--text-md); }
+.story-entry-head[data-empty] { color: var(--fg-subtle); font-weight: normal; }
+.story-entry-body { font-size: var(--text-sm); color: var(--fg-muted); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.story-entry-edit { display: grid; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--accent); border-radius: var(--radius-md); }
+.story-entry-edit .story-field:not([data-single]) .story-text { min-height: 7rem; }
+.story-entry-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.story-entry-done { margin-left: auto; }
+.story-bar .segmented { overflow-x: auto; max-width: 100%; }
 @media (max-width: 860px) { .story-characters { grid-template-columns: 1fr; } .character-index { position: static; } }
 @media (max-width: 640px) { .story-sheet { padding: var(--space-6) var(--space-5); } .story-desk { padding: var(--space-4) var(--space-2); } }
 /* On the sign-in page the notice body reads as ordinary text; the title carries the tone. */

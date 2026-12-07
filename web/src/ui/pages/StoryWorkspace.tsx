@@ -2,8 +2,9 @@ import { Ellipsis, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { CharacterProfiles } from "../../story/CharacterProfiles";
 import { OutlineBoard } from "../../story/OutlineBoard";
+import { ProfileBrowser } from "../../story/ProfileBrowser";
+import { StoryEntries } from "../../story/StoryEntries";
 import { storyFields } from "../../story/schema";
 import { StoryFieldEditor } from "../../story/StoryFieldEditor";
 import { useApp } from "../app/context";
@@ -16,7 +17,15 @@ import { ShareDialog } from "../dialogs/ShareDialog";
 import { LiveState, SaveState } from "../workspace/indicators";
 import { SyncWarnings, useLiveUpdates, type Session, type SessionStatus } from "../workspace/session";
 
-/** A story document: the logline, synopsis, outline and characters behind a project's screenplays. */
+/** A story document: everything behind a project's screenplays, from the logline to research notes. */
+
+const views = ["overview", "outline", "characters", "locations", "timeline", "research"] as const;
+type View = (typeof views)[number];
+const viewLabels: Record<View, string> = {
+  overview: "Overview", outline: "Outline", characters: "Characters", locations: "Locations", timeline: "Timeline", research: "Research",
+};
+/** The address parameter holding what is open in each view. */
+const itemParam: Partial<Record<View, string>> = { outline: "card", characters: "character", locations: "location", timeline: "entry", research: "entry" };
 export function StoryWorkspace({ session, state }: { session: Session; state: SessionStatus }) {
   const { api, accounts, desktop, refreshProjects } = useApp();
   const navigate = useNavigate();
@@ -31,15 +40,14 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
   // The view and character live in the address, so a profile can be linked to.
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
-  const view = requested === "characters" || requested === "outline" ? requested : "overview";
-  const character = params.get("character") ?? undefined;
-  const card = params.get("card") ?? undefined;
-  const show = (next: { view: string; character?: string | undefined; card?: string | undefined }) =>
-    setParams(next.view === "overview" ? {} : {
-      view: next.view,
-      ...(next.character ? { character: next.character } : {}),
-      ...(next.card ? { card: next.card } : {}),
-    }, { replace: true });
+  const view: View = views.find((v) => v === requested) ?? "overview";
+  const param = itemParam[view];
+  const item = param ? params.get(param) ?? undefined : undefined;
+  const show = (next: View, open?: string) => {
+    const key = itemParam[next];
+    setParams(next === "overview" ? {} : { view: next, ...(key && open ? { [key]: open } : {}) }, { replace: true });
+  };
+  const select = (open: string | undefined) => show(view, open);
 
   return (
     <>
@@ -53,13 +61,11 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
       </Topbar>
       <SyncWarnings session={session} state={state} accessEnded={accessEnded} noun="story" />
 
-      <div className="editor-bar">
+      <div className="editor-bar story-bar">
         <div className="editor-bar-start" />
         <ToggleGroup.Root type="single" className="segmented" value={view} aria-label="Section"
-          onValueChange={(v) => v && show({ view: v })}>
-          <ToggleGroup.Item value="overview">Overview</ToggleGroup.Item>
-          <ToggleGroup.Item value="outline">Outline</ToggleGroup.Item>
-          <ToggleGroup.Item value="characters">Characters</ToggleGroup.Item>
+          onValueChange={(v) => v && show(v as View)}>
+          {views.map((v) => <ToggleGroup.Item key={v} value={v}>{viewLabels[v]}</ToggleGroup.Item>)}
         </ToggleGroup.Root>
         <div className="editor-bar-end" />
       </div>
@@ -76,11 +82,12 @@ export function StoryWorkspace({ session, state }: { session: Session; state: Se
               hint="What happens, from beginning to end, in a page or two. Press Enter for a new paragraph." />
           </article>
         ) : view === "outline" ? (
-          <OutlineBoard doc={sync.doc} projectId={project.id} editable={editable} selected={card}
-            onSelect={(id) => show({ view: "outline", card: id })} />
+          <OutlineBoard doc={sync.doc} projectId={project.id} editable={editable} selected={item} onSelect={select} />
+        ) : view === "characters" || view === "locations" ? (
+          <ProfileBrowser key={view} kind={view === "characters" ? "character" : "location"} doc={sync.doc} projectId={project.id}
+            editable={editable} selected={item} onSelect={select} />
         ) : (
-          <CharacterProfiles doc={sync.doc} projectId={project.id} editable={editable} selected={character}
-            onSelect={(name) => show({ view: "characters", character: name })} />
+          <StoryEntries key={view} list={view} doc={sync.doc} editable={editable} selected={item} onSelect={select} />
         )}
       </div>
 
