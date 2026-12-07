@@ -467,3 +467,49 @@ input.act-title:focus { outline: none; border-color: var(--accent); background: 
 .breakdown-hint { margin: 0; font-size: var(--text-sm); color: var(--fg-subtle); }
 [data-focus] .breakdown-panel { display: none; }
 @media (max-width: 860px) { .breakdown-panel { width: 15rem; } }
+
+/* Shooting schedule: a stripboard. Strip colours follow the usual
+   convention: interior day white, exterior day yellow, interior night
+   blue, exterior night green. */
+.schedule { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-6); display: grid; gap: var(--space-5); align-content: start; }
+.schedule > * { width: 100%; max-width: 56rem; margin: 0 auto; }
+.schedule-toolbar { display: flex; align-items: center; gap: var(--space-3); }
+.schedule-summary { margin-left: auto; font-size: var(--text-sm); color: var(--fg-subtle); }
+.schedule-cast { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0 auto; font-size: var(--text-sm); color: var(--fg-muted); }
+.schedule-cast b { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; border-radius: var(--radius-sm); background: var(--bg-surface); border: 1px solid var(--border); font-size: var(--text-xs); color: var(--fg); }
+.shoot-day { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.shoot-day[data-unscheduled] { background: transparent; border-style: dashed; }
+.shoot-day-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+.shoot-day[data-unscheduled] .shoot-day-head { background: transparent; }
+.shoot-day-head h2 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.shoot-day-head .input { width: auto; height: 1.875rem; font-size: var(--text-sm); }
+.shoot-day-total { margin-left: auto; font-size: var(--text-sm); color: var(--fg-subtle); }
+.strips { margin: 0; padding: var(--space-1); list-style: none; display: grid; gap: 2px; min-height: 2.5rem; }
+.strips-empty { padding: var(--space-2); font-size: var(--text-sm); color: var(--fg-subtle); }
+.strips li[data-drop-before] { box-shadow: 0 -3px 0 -1px var(--accent); }
+.strips .drop-end { height: 3px; border-radius: 2px; background: var(--accent); }
+.strip {
+  --strip: #ffffff;
+  display: grid; grid-template-columns: 3rem 9rem 1fr 7rem 3.5rem; align-items: center; gap: var(--space-3);
+  width: 100%; min-height: 2.25rem; padding: 0 var(--space-3); text-align: left; font-size: var(--text-sm);
+  background: color-mix(in srgb, var(--strip) 55%, var(--bg-surface)); color: var(--fg);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: grab;
+}
+.strip[data-kind="ext-day"] { --strip: #fde68a; }
+.strip[data-kind="int-night"] { --strip: #93c5fd; }
+.strip[data-kind="ext-night"] { --strip: #86efac; }
+.strip[data-kind="other"] { --strip: var(--bg-subtle); }
+.strip[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.strip:hover { filter: brightness(0.97); }
+.strip-number { font-weight: var(--weight-semibold); }
+.strip-setting, .strip-length { white-space: nowrap; }
+.strip-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); }
+.strip-cast { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-length { text-align: right; }
+.strip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-1); }
+@media (max-width: 860px) {
+  .strip { grid-template-columns: 2.5rem 1fr 3rem; }
+  .strip-setting, .strip-cast { display: none; }
+}
+[data-theme="dark"] .strip { background: color-mix(in srgb, var(--strip) 20%, var(--bg-surface)); }
+[data-theme="dark"] .strip[data-kind="int-day"] { --strip: #9ca3af; }
