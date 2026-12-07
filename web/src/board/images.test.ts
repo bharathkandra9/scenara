@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "../local/browserStore";
 import { BrowserWorkspace } from "../local/browserWorkspace";
 import { fitWithin, ProjectImages } from "./images";
@@ -22,13 +22,12 @@ describe("frame images", () => {
     const images = new ProjectImages({ api: here, project: local.id }, { api: account, project: remote.id });
     const blob = await images.blob(hash);
     expect(await blob.text()).toContain("drawn by someone else");
-    await new Promise((r) => setTimeout(r, 0)); // the copy is made in the background
-    expect((await here.listImages(local.id)).map((i) => i.hash)).toEqual([hash]);
+    // The copy is made in the background (it hashes the picture first).
+    await vi.waitFor(async () => expect((await here.listImages(local.id)).map((i) => i.hash)).toEqual([hash]));
 
     // New images go to both.
     const added = await images.add(png("drawn here"));
-    await new Promise((r) => setTimeout(r, 0));
-    expect((await account.listImages(remote.id)).map((i) => i.hash)).toContain(added);
+    await vi.waitFor(async () => expect((await account.listImages(remote.id)).map((i) => i.hash)).toContain(added));
   });
 
   it("says an image is missing when neither copy has it", async () => {
