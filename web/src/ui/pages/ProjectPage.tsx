@@ -1,7 +1,7 @@
-import { Cloud, CloudUpload, Ellipsis, FilePlus, FileText, LogOut, Pencil, Search, Share2, Trash, Upload, X } from "lucide-react";
+import { BookOpen, Cloud, CloudUpload, Ellipsis, FilePlus, FileText, LogOut, Pencil, Search, Share2, Trash, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { DocumentMeta, Project } from "../../api/client";
+import type { DocumentKind, DocumentMeta, Project } from "../../api/client";
 import { useApp } from "../app/context";
 import { colorFor, fullTime, initials, plural, relativeTime } from "../app/format";
 import { useHotkey } from "../app/hotkeys";
@@ -19,6 +19,20 @@ import { NotFoundPage } from "./NotFoundPage";
 import { isNotFound } from "./errors";
 
 export const fountainFilter = { name: "Fountain screenplay", extensions: ["fountain", "txt"] };
+/** "2 screenplays · 1 story", leaving out kinds the project has none of. */
+export function documentSummary(documents: readonly Pick<DocumentMeta, "kind">[]): string {
+  const stories = documents.filter((d) => d.kind === "story").length;
+  const screenplays = documents.length - stories;
+  if (documents.length === 0) return plural(0, "screenplay");
+  return [screenplays > 0 && plural(screenplays, "screenplay"), stories > 0 && plural(stories, "story", "stories")]
+    .filter(Boolean).join(" · ");
+}
+
+const kindWords: Record<DocumentKind, { noun: string; title: string }> = {
+  screenplay: { noun: "screenplay", title: "Screenplay" },
+  story: { noun: "story", title: "Story" },
+};
+
 export const fdxFilter = { name: "Final Draft document", extensions: ["fdx"] };
 /** What Import accepts: Fountain or Final Draft, told apart by extension. */
 const importFilter = { name: "Fountain or Final Draft screenplay", extensions: ["fountain", "txt", "fdx"] };
@@ -132,15 +146,16 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
   };
 
   const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<DocumentKind | null>(null);
   const [importing, setImporting] = useState(false);
   const [renamingProject, setRenamingProject] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [renamingDoc, setRenamingDoc] = useState<DocumentMeta>();
   const [deletingDoc, setDeletingDoc] = useState<DocumentMeta>();
+  const deletingWord = kindWords[deletingDoc?.kind ?? "screenplay"];
 
-  useHotkey("n", () => setCreating(true), canWrite);
+  useHotkey("n", () => setCreating("screenplay"), canWrite);
   useHotkey("/", () => searchRef.current?.focus());
 
   const list = useMemo(() => {
@@ -162,7 +177,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
   };
 
   const create = async (title: string) => {
-    const doc = await api.createDocument(project.id, title);
+    const doc = await api.createDocument(project.id, title, creating ?? "screenplay");
     refreshProjects();
     syncLater();
     open(doc);
@@ -230,14 +245,15 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                     {canShare && <Badge tone={isOwner ? undefined : "accent"}>{roleLabels[role]}</Badge>}
                     {remoteId && <Badge><Cloud size={12} aria-hidden />{desktop?.signedIn ? "Synced" : "Sync paused"}</Badge>}
                   </div>
-                  <p>{plural(documents.length, "screenplay")} · edited {relativeTime(lastEdited)}</p>
+                  <p>{documentSummary(documents)} · edited {relativeTime(lastEdited)}</p>
                 </div>
               </div>
             </div>
             {canWrite && documents.length > 0 && (
               <div className="page-header-actions">
                 <Button icon={Upload} busy={importing} onClick={() => void importScreenplay()}>Import</Button>
-                <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>New screenplay</Button>
+                <Button icon={BookOpen} onClick={() => setCreating("story")}>New story</Button>
+                <Button variant="primary" icon={FilePlus} onClick={() => setCreating("screenplay")}>New screenplay</Button>
               </div>
             )}
           </div>
@@ -245,14 +261,17 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
           {!canWrite && <Callout>You can read everything in this project. Ask an owner for edit access to make changes.</Callout>}
 
           {documents.length === 0 ? (
-            <EmptyState icon={FileText} title="No screenplays yet"
+            <EmptyState icon={FileText} title="Nothing here yet"
               actions={canWrite && (
                 <>
                   <Button icon={Upload} busy={importing} onClick={() => void importScreenplay()}>Import</Button>
-                  <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>New screenplay</Button>
+                  <Button icon={BookOpen} onClick={() => setCreating("story")}>New story</Button>
+                  <Button variant="primary" icon={FilePlus} onClick={() => setCreating("screenplay")}>New screenplay</Button>
                 </>
               )}>
-              {canWrite ? "Start a blank screenplay, or bring one in from a Fountain or Final Draft (.fdx) file." : "When someone adds a screenplay, it will appear here."}
+              {canWrite
+                ? "Start a screenplay, or a story for its logline and synopsis. You can also bring in a screenplay from a Fountain or Final Draft (.fdx) file."
+                : "When someone adds a screenplay or story, it will appear here."}
             </EmptyState>
           ) : (
             <>
@@ -260,13 +279,13 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                 <div className="toolbar" role="search">
                   <label className="search">
                     <Search size={15} aria-hidden />
-                    <input ref={searchRef} className="input" type="search" placeholder="Search screenplays" aria-label="Search screenplays" value={query} onChange={(e) => setQuery(e.target.value)} />
+                    <input ref={searchRef} className="input" type="search" placeholder="Search documents" aria-label="Search documents" value={query} onChange={(e) => setQuery(e.target.value)} />
                   </label>
-                  {query && <span className="result-count">{plural(list.length, "screenplay")}</span>}
+                  {query && <span className="result-count">{plural(list.length, "document")}</span>}
                 </div>
               )}
               {list.length === 0 ? (
-                <EmptyState icon={Search} title="No matching screenplays" actions={<Button icon={X} onClick={() => setQuery("")}>Clear search</Button>}>
+                <EmptyState icon={Search} title="Nothing matches" actions={<Button icon={X} onClick={() => setQuery("")}>Clear search</Button>}>
                   Nothing matches “{query}”.
                 </EmptyState>
               ) : (
@@ -280,8 +299,9 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
                         <tr key={d.id}>
                           <td>
                             <Link to={documentPath(project.id, d.id)} className="doc-link">
-                              <span className="doc-icon"><FileText size={15} aria-hidden /></span>
+                              <span className="doc-icon">{d.kind === "story" ? <BookOpen size={15} aria-hidden /> : <FileText size={15} aria-hidden />}</span>
                               <span className="doc-title">{d.title}</span>
+                              {d.kind === "story" && <span className="doc-kind">Story</span>}
                             </Link>
                           </td>
                           <td className="col-date" title={fullTime(d.updatedAt)}>{relativeTime(d.updatedAt)}</td>
@@ -304,8 +324,10 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
         </div>
       </div>
 
-      <NameDialog open={creating} onOpenChange={setCreating} title="New screenplay" label="Screenplay title"
-        placeholder="e.g. Draft 1" submitLabel="Create screenplay" onSubmit={create} />
+      <NameDialog open={creating !== null} onOpenChange={(o) => !o && setCreating(null)}
+        title={creating === "story" ? "New story" : "New screenplay"} label={creating === "story" ? "Title" : "Screenplay title"}
+        placeholder={creating === "story" ? "e.g. The story" : "e.g. Draft 1"}
+        submitLabel={creating === "story" ? "Create story" : "Create screenplay"} onSubmit={create} />
       <NameDialog open={renamingProject} onOpenChange={setRenamingProject} title="Rename project" label="Project name"
         initial={project.title} submitLabel="Save"
         onSubmit={async (title) => {
@@ -315,20 +337,20 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
           refreshProjects();
           toast.success("Project renamed");
         }} />
-      <NameDialog open={renamingDoc !== undefined} onOpenChange={(o) => !o && setRenamingDoc(undefined)} title="Rename screenplay"
-        label="Screenplay title" initial={renamingDoc?.title ?? ""} submitLabel="Save"
+      <NameDialog open={renamingDoc !== undefined} onOpenChange={(o) => !o && setRenamingDoc(undefined)} title={`Rename ${kindWords[renamingDoc?.kind ?? "screenplay"].noun}`}
+        label="Title" initial={renamingDoc?.title ?? ""} submitLabel="Save"
         onSubmit={async (title) => {
           await api.renameDocument(renamingDoc!.id, title);
           const remoteDoc = online ? desktop?.links.documents[renamingDoc!.id] : undefined;
           if (remoteDoc) await desktop!.client.remote.renameDocument(remoteDoc, title).catch(() => {});
           reload();
-          toast.success("Screenplay renamed");
+          toast.success(`${kindWords[renamingDoc?.kind ?? "screenplay"].title} renamed`);
         }} />
       <ConfirmDialog open={deletingProject} onOpenChange={setDeletingProject}
         title={remoteId ? `Remove “${project.title}” from this computer?` : `Delete “${project.title}”?`}
         description={remoteId
           ? "It stops syncing and is removed from this computer. The copy in your account stays, for you and everyone it is shared with."
-          : `This permanently deletes the project and its ${plural(documents.length, "screenplay")}${accounts ? ", for everyone it is shared with" : ""}. This cannot be undone.`}
+          : `This permanently deletes the project and its ${documentSummary(documents)}${accounts ? ", for everyone it is shared with" : ""}. This cannot be undone.`}
         confirmLabel={remoteId ? "Remove from this computer" : "Delete project"}
         onConfirm={async () => {
           try {
@@ -344,19 +366,19 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
         }} />
       <ConfirmDialog open={deletingDoc !== undefined} onOpenChange={(o) => !o && setDeletingDoc(undefined)}
         title={`Delete “${deletingDoc?.title ?? ""}”?`}
-        description={`This permanently deletes the screenplay and its history${remoteId ? ", here and in your account, for everyone the project is shared with" : ""}. This cannot be undone.`}
-        confirmLabel="Delete screenplay"
+        description={`This permanently deletes the ${deletingWord.noun} and its history${remoteId ? ", here and in your account, for everyone the project is shared with" : ""}. This cannot be undone.`}
+        confirmLabel={`Delete ${deletingWord.noun}`}
         onConfirm={async () => {
           try {
-            if (remoteId && !online) throw new Error("Sign in to sync before deleting a synced screenplay, so it is deleted everywhere.");
+            if (remoteId && !online) throw new Error(`Sign in to sync before deleting a synced ${deletingWord.noun}, so it is deleted everywhere.`);
             await deleteSyncedDocument(api, online ? desktop?.client : undefined, desktop?.links, deletingDoc!.id);
             await desktop?.refresh();
           } catch (e) {
-            toast.error("The screenplay was not deleted", errorMessage(e));
+            toast.error(`The ${deletingWord.noun} was not deleted`, errorMessage(e));
             throw e;
           }
           reload();
-          toast.success("Screenplay deleted");
+          toast.success(`${deletingWord.title} deleted`);
         }} />
       {accounts && (
         <ShareDialog open={sharing} onOpenChange={setSharing} projectId={project.id} projectTitle={project.title} role={role}

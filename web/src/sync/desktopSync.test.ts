@@ -49,6 +49,22 @@ describe("desktop sync", () => {
     expect(await text(remote, remoteDoc!.id)).toBe("FADE IN:");
   });
 
+  it("keeps each document's kind both ways", async () => {
+    const local = workspace();
+    const remote = workspace();
+    const sync = linker(remote);
+    const p = await local.createProject("Night Reel");
+    await local.createDocument(p.id, "Draft 1");
+    await local.createDocument(p.id, "Story", "story");
+    const remoteId = await syncProjectToAccount(local, sync, p);
+    const kinds = (docs: { title: string; kind: string }[]) => Object.fromEntries(docs.map((d) => [d.title, d.kind]));
+    expect(kinds(await remote.listDocuments(remoteId))).toEqual({ "Draft 1": "screenplay", Story: "story" });
+
+    await remote.createDocument(remoteId, "Characters", "story");
+    await reconcileProject(local, sync, p.id, remoteId);
+    expect(kinds(await local.listDocuments(p.id))).toEqual({ "Draft 1": "screenplay", Story: "story", Characters: "story" });
+  });
+
   it("adds a project from the account to this computer", async () => {
     const local = workspace();
     const remote = workspace();

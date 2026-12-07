@@ -579,10 +579,13 @@ export interface components {
             latestSeq?: number;
         };
         /**
+         * @description `screenplay`: a screenplay, with a projection for server-side
+         *     features. `story`: story development (logline, synopsis and the
+         *     like); it has no projection.
          * @default screenplay
          * @enum {string}
          */
-        DocumentKind: "screenplay";
+        DocumentKind: "screenplay" | "story";
         Document: {
             /** Format: uuid */
             id: string;

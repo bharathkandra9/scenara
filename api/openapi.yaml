@@ -985,7 +985,11 @@ components:
           format: int64
     DocumentKind:
       type: string
-      enum: [screenplay]
+      description: |
+        `screenplay`: a screenplay, with a projection for server-side
+        features. `story`: story development (logline, synopsis and the
+        like); it has no projection.
+      enum: [screenplay, story]
       default: screenplay
     Document:
       type: object

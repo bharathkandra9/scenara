@@ -290,6 +290,33 @@
   .toolbar .search { max-width: none; flex-basis: 100%; }
 }
 .doc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-kind { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
+
+/* Story documents: a calm, readable column on the desk. */
+.story-desk { flex: 1; overflow: auto; background: var(--desk); padding: var(--space-8) var(--space-6) var(--space-12); }
+.story-sheet {
+  max-width: 44rem; margin: 0 auto; padding: var(--space-10) var(--space-12) var(--space-12);
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+  display: grid; gap: var(--space-8);
+}
+.story-header h1 { font-size: var(--text-2xl); line-height: 1.25; }
+.story-kind { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-subtle); margin-bottom: var(--space-1); }
+.story-section { display: grid; gap: var(--space-2); }
+.story-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.story-section-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.story-count { font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.story-count[data-over] { color: var(--warning); }
+.story-hint { font-size: var(--text-sm); color: var(--fg-muted); }
+.story-text {
+  min-height: 3.25rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md);
+  font-size: var(--text-lg); line-height: 1.65; outline: none; white-space: pre-wrap;
+  transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
+}
+.story-field:not([data-single]) .story-text { min-height: 12rem; }
+.story-text:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.story-text[contenteditable="false"] { background: transparent; border-style: dashed; }
+.story-text p + p { margin-top: var(--space-3); }
+@media (max-width: 640px) { .story-sheet { padding: var(--space-6) var(--space-5); } .story-desk { padding: var(--space-4) var(--space-2); } }
 /* On the sign-in page the notice body reads as ordinary text; the title carries the tone. */
 .auth-card .callout > div { color: var(--fg-muted); }
 .auth-card .callout-info .callout-title { color: var(--accent-fg); }

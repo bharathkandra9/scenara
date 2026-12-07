@@ -41,8 +41,18 @@ const MaxTitleLength = 200
 // Kind is what a document holds.
 type Kind string
 
-// KindScreenplay is the only kind so far.
-const KindScreenplay Kind = "screenplay"
+// The document kinds.
+const (
+	// KindScreenplay is a screenplay, with a projection for server-side features.
+	KindScreenplay Kind = "screenplay"
+	// KindStory holds story development: the logline, synopsis and the like.
+	KindStory Kind = "story"
+)
+
+// Valid reports whether k is a known kind.
+func (k Kind) Valid() bool {
+	return k == KindScreenplay || k == KindStory
+}
 
 // Project groups documents.
 type Project struct {
@@ -340,8 +350,8 @@ func (s *Service) CreateDocument(ctx context.Context, projectID string, kind Kin
 	if !validID(projectID) {
 		return Document{}, ErrNotFound
 	}
-	if kind != KindScreenplay {
-		return Document{}, fmt.Errorf("%w: kind must be %q", ErrInvalid, KindScreenplay)
+	if !kind.Valid() {
+		return Document{}, fmt.Errorf("%w: kind must be %q or %q", ErrInvalid, KindScreenplay, KindStory)
 	}
 	title, err := cleanTitle(title)
 	if err != nil {
@@ -474,8 +484,12 @@ func (s *Service) PutProjection(ctx context.Context, documentID string, p Projec
 	if err := p.Screenplay.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if _, err := s.authorizeDocument(ctx, documentID, permWrite); err != nil {
+	d, err := s.authorizeDocument(ctx, documentID, permWrite)
+	if err != nil {
 		return err
+	}
+	if d.Kind != KindScreenplay {
+		return fmt.Errorf("%w: only screenplays have a projection", ErrInvalid)
 	}
 	if p.StateVector == nil {
 		p.StateVector = []byte{}

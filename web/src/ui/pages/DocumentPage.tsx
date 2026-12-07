@@ -2,20 +2,18 @@ import { Columns2, Download, Ellipsis, FileDown, FileText, Focus, Keyboard, Mini
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
-import type { DocumentMeta, Project, Role } from "../../api/client";
 import { currentFormatVersion, elementTypes, loadRules, paginate, type Element, type ElementType } from "../../engine";
 import { readTitlePage } from "../../editor/model";
 import { screenplayPdf, unsupportedCharacters } from "../../export/pdf";
 import { elementLabels } from "../../editor/labels";
 import { ScreenplayEditor, type EditorHandle } from "../../editor/ScreenplayEditor";
 import { DocumentSync, defaultSyncOptions, type SyncStatus } from "../../sync/documentSync";
-import { LiveFeed, defaultLiveFeedOptions } from "../../sync/liveFeed";
 import { useApp } from "../app/context";
 import { plural } from "../app/format";
 import { useHotkey } from "../app/hotkeys";
 import { Topbar } from "../app/Topbar";
 import { Button, IconButton } from "../components/Button";
-import { Callout, LoadError, Skeleton } from "../components/Feedback";
+import { LoadError, Skeleton } from "../components/Feedback";
 import { modKey } from "../components/Kbd";
 import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
 import { Select } from "../components/Select";
@@ -30,8 +28,10 @@ import { SceneNavigator, type OutlineView } from "../workspace/SceneNavigator";
 import { FindBar, findKeys } from "../workspace/FindBar";
 import type { SearchQuery, SearchStatus } from "../../editor/search";
 import type { DualState } from "../../editor/behaviour";
+import { SyncWarnings, useLiveUpdates, type Session } from "../workspace/session";
 import { isNotFound } from "./errors";
 import { NotFoundPage } from "./NotFoundPage";
+import { StoryWorkspace } from "./StoryWorkspace";
 import { fdxFilter, fountainFilter } from "./ProjectPage";
 
 const pdfFilter = { name: "PDF document", extensions: ["pdf"] };
@@ -39,17 +39,6 @@ const pdfFilter = { name: "PDF document", extensions: ["pdf"] };
 /** How long typing must pause before the projection is saved. */
 const projectionDelayMs = 2_000;
 const scenesKey = "scenara.scenes";
-
-interface Session {
-  meta: DocumentMeta;
-  project: Project;
-  sync: DocumentSync;
-  readOnly: boolean;
-  /** The user's role in the project: in the account, for a synced desktop document. */
-  role: Role;
-  /** On the desktop, a synced document also syncs with the account, sharing the same Yjs document. */
-  remote?: { id: string; sync: DocumentSync };
-}
 
 /**
  * Opens a document: loads its details and starts syncing it. The sync is
@@ -129,23 +118,26 @@ export function DocumentPage() {
   const { session, status, syncError, remoteStatus, retry: reload } = useDocumentSession(projectId, documentId);
 
   if (session.status === "failed" && isNotFound(session.error)) {
-    return <NotFoundPage title="Screenplay not found" message={accounts || desktop?.signedIn ? "It may have been deleted, or you no longer have access to it." : "It may have been deleted."} />;
+    return <NotFoundPage title="Document not found" message={accounts || desktop?.signedIn ? "It may have been deleted, or you no longer have access to it." : "It may have been deleted."} />;
   }
   if (session.status !== "ready") {
     return (
       <>
         <Topbar crumbs={[{ label: "All projects", to: "/" }, { label: "…", to: `/projects/${encodeURIComponent(projectId)}` }, { label: "…" }]} />
         {session.status === "loading" ? (
-          <div className="desk" aria-busy="true" aria-label="Opening screenplay">
+          <div className="desk" aria-busy="true" aria-label="Opening document">
             <div className="editor-skeleton">
               {[30, 85, 70, 40, 60, 90, 55].map((w, i) => <Skeleton key={i} width={`${w}%`} height="0.9rem" />)}
             </div>
           </div>
         ) : (
-          <div className="page-content"><LoadError message={`The screenplay could not be opened. ${errorMessage(session.error)}`} onRetry={reload} /></div>
+          <div className="page-content"><LoadError message={`The document could not be opened. ${errorMessage(session.error)}`} onRetry={reload} /></div>
         )}
       </>
     );
+  }
+  if (session.value.meta.kind === "story") {
+    return <StoryWorkspace key={session.value.meta.id} session={session.value} state={{ status, syncError, remoteStatus }} />;
   }
   return <Workspace key={session.value.meta.id} session={session.value} status={status} syncError={syncError} remoteStatus={remoteStatus} />;
 }
@@ -210,35 +202,13 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   const [type, setType] = useState<ElementType>("action");
   const [scenesOpen, setScenesOpen] = useState(initialScenesOpen);
   const [outlineView, setOutlineView] = useState<OutlineView>("scenes");
-  const [connected, setConnected] = useState(false);
-  const [accessEnded, setAccessEnded] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  // Hear about other people's changes while the workspace is open: from the
-  // server on the web, and through the sidecar for a synced desktop document.
   const remote = session.remote;
-  const livePath = (id: string) => `/api/v1/documents/${encodeURIComponent(id)}/live`;
-  const liveUrl = remote && desktop
-    ? desktop.liveUrl(livePath(remote.id))
-    : me.live ? platform.liveUrl(livePath(meta.id)) : null;
-  const liveSync = remote?.sync ?? sync;
-
-  useEffect(() => {
-    const feed = liveUrl
-      ? new LiveFeed(liveUrl, (latestSeq) => void liveSync.catchUp(latestSeq), {
-          ...defaultLiveFeedOptions,
-          onConnected: setConnected,
-          onAccessEnded: () => setAccessEnded(true),
-        })
-      : undefined;
-    feed?.start();
-    return () => {
-      feed?.stop();
-      clearTimeout(projectionTimer.current);
-    };
-  }, [liveSync, liveUrl]);
+  const { live, connected, accessEnded } = useLiveUpdates(session);
+  useEffect(() => () => clearTimeout(projectionTimer.current), []);
 
   const toggleScenes = useCallback(() => {
     setScenesOpen((open) => {
@@ -385,7 +355,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
     <>
       <Topbar crumbs={[{ label: "All projects", to: "/" }, { label: project.title, to: projectPath }, { label: meta.title }]}>
         <SaveState status={status} readOnly={readOnly} />
-        {liveUrl && <LiveState connected={connected} />}
+        {live && <LiveState connected={connected} />}
         {(accounts || remote) && <Button icon={Share2} onClick={() => setSharing(true)}><span className="label-wide">Share</span></Button>}
         <Menu trigger={<Button icon={Download} busy={exporting}><span className="label-wide">Export</span></Button>} label="Export">
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>PDF</MenuItem>
@@ -406,23 +376,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         </Menu>
       </Topbar>
 
-      {accessEnded && (
-        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
-          <Callout tone="danger" action={<Button size="sm" onClick={() => navigate("/")}>Back to projects</Button>}>
-            Your access to this screenplay was removed. Changes you make now will not be saved.
-          </Callout>
-        </div>
-      )}
-      {syncError && status === "retrying" && !accessEnded && (
-        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
-          <Callout tone="warning">Can’t reach the server. Your changes are kept and will be saved automatically when the connection returns.</Callout>
-        </div>
-      )}
-      {desktop?.links.documents[meta.id] && remoteStatus === "retrying" && !accessEnded && (
-        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
-          <Callout tone="warning">Can’t reach your account. Your changes are saved on this computer and will sync when the connection returns.</Callout>
-        </div>
-      )}
+      <SyncWarnings session={session} state={{ status, syncError, remoteStatus }} accessEnded={accessEnded} noun="screenplay" />
 
       {focusMode && (
         <button type="button" className="focus-exit" onClick={toggleFocus}>

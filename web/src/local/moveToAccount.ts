@@ -45,7 +45,7 @@ export async function moveToAccount(
     for (const doc of docs) {
       let current = doc;
       if (!current.movedTo) {
-        current = { ...current, movedTo: (await account.createDocument(remoteProject, doc.title)).id };
+        current = { ...current, movedTo: (await account.createDocument(remoteProject, doc.title, doc.kind ?? "screenplay")).id };
         await store.putDocument(current);
       }
       if (!current.contentMoved) {

@@ -39,6 +39,7 @@ func Run(t *testing.T, h Harness) {
 		{"Compaction", testCompaction},
 		{"UpdateLimits", testUpdateLimits},
 		{"Projection", testProjection},
+		{"StoryDocuments", testStoryDocuments},
 		{"ConcurrentWritersQueue", testConcurrentWriters},
 	}
 	for _, tt := range tests {
@@ -338,6 +339,28 @@ func testProjection(t *testing.T, f *fixture) {
 	same := workspace.Projection{SeqThrough: seqs[1], FormatVersion: 1, Screenplay: screenplay.Screenplay{Elements: []screenplay.Element{}}}
 	if err := f.svc.PutProjection(f.ctx, d.ID, same); err != nil {
 		t.Errorf("a projection at the same seq should replace the stored one: %v", err)
+	}
+}
+
+func testStoryDocuments(t *testing.T, f *fixture) {
+	p, _ := f.document(t)
+	story, err := f.svc.CreateDocument(f.ctx, p.ID, workspace.KindStory, "Story")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.GetDocument(f.ctx, story.ID)
+	if err != nil || got.Kind != workspace.KindStory {
+		t.Fatalf("story document = %+v, %v", got, err)
+	}
+	// Its content syncs like any document's.
+	seqs := f.append(t, story.ID, "u1")
+	// But it has no screenplay to project.
+	sp := screenplay.Screenplay{Elements: []screenplay.Element{}}
+	if err := f.svc.PutProjection(f.ctx, story.ID, workspace.Projection{SeqThrough: seqs[0], FormatVersion: 1, Screenplay: sp}); !errors.Is(err, workspace.ErrInvalid) {
+		t.Errorf("projection on a story document: %v", err)
+	}
+	if _, err := f.svc.CreateDocument(f.ctx, p.ID, workspace.Kind("novel"), "x"); !errors.Is(err, workspace.ErrInvalid) {
+		t.Errorf("unknown kind: %v", err)
 	}
 }
 

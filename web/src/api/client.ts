@@ -6,6 +6,7 @@ import type { components } from "./schema";
 export type Schemas = components["schemas"];
 export type Project = Schemas["Project"];
 export type DocumentMeta = Schemas["Document"];
+export type DocumentKind = Schemas["DocumentKind"];
 export type SyncState = Schemas["SyncState"];
 export type Projection = Schemas["Projection"];
 export type Screenplay = Schemas["Screenplay"];
@@ -85,8 +86,8 @@ export class ApiClient {
     return (await this.json<{ documents: DocumentMeta[] }>("GET", path)).documents;
   }
 
-  createDocument(projectId: string, title: string): Promise<DocumentMeta> {
-    return this.json("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/documents`, { title });
+  createDocument(projectId: string, title: string, kind: DocumentKind = "screenplay"): Promise<DocumentMeta> {
+    return this.json("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/documents`, { title, kind });
   }
 
   getDocument(id: string): Promise<DocumentMeta> {
