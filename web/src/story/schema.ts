@@ -35,8 +35,13 @@ export const storySchema = getSchema(storyExtensions);
 
 /** A section's text, paragraphs separated by blank lines. */
 export function readStoryField(doc: Doc, field: StoryField): string {
+  return readFragment(doc, storyFields[field]);
+}
+
+/** The text of any story fragment, paragraphs separated by blank lines. */
+export function readFragment(doc: Doc, fragmentName: string): string {
   const paragraphs: string[] = [];
-  for (const node of doc.getXmlFragment(storyFields[field]).toArray()) {
+  for (const node of doc.getXmlFragment(fragmentName).toArray()) {
     if (!(node instanceof XmlElement)) continue;
     paragraphs.push(node.toArray().map((t) => (t instanceof XmlText ? t.toString() : "")).join(""));
   }

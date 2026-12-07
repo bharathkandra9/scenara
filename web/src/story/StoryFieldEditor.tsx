@@ -3,11 +3,12 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useId } from "react";
 import type { Doc } from "yjs";
 import { wordCount } from "../ui/workspace/outline";
-import { SingleParagraph, storyExtensions, storyFields, type StoryField } from "./schema";
+import { SingleParagraph, storyExtensions } from "./schema";
 
 export interface StoryFieldEditorProps {
   doc: Doc;
-  field: StoryField;
+  /** The Yjs fragment the section is kept in. */
+  fragment: string;
   label: string;
   /** What belongs in the section, under its label. */
   hint: string;
@@ -19,13 +20,13 @@ export interface StoryFieldEditorProps {
 }
 
 /** One section of a story document, edited in place and synced through the shared Y.Doc. */
-export function StoryFieldEditor({ doc, field, label, hint, editable, single = false, wordLimit }: StoryFieldEditorProps) {
+export function StoryFieldEditor({ doc, fragment, label, hint, editable, single = false, wordLimit }: StoryFieldEditorProps) {
   const id = useId();
   const editor = useEditor(
     {
       extensions: [
         ...storyExtensions,
-        Collaboration.configure({ document: doc, field: storyFields[field] }),
+        Collaboration.configure({ document: doc, field: fragment }),
         ...(single ? [SingleParagraph] : []),
       ],
       immediatelyRender: false,
@@ -37,7 +38,7 @@ export function StoryFieldEditor({ doc, field, label, hint, editable, single = f
         },
       },
     },
-    [doc, field, editable, single],
+    [doc, fragment, editable, single],
   );
   const words = useEditorState({
     editor,
