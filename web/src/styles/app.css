@@ -226,6 +226,14 @@
 .scene-item:hover { background: var(--bg-hover); }
 .scene-number { color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 .scene-heading { font-weight: var(--weight-medium); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); letter-spacing: 0.02em; line-height: 1.6; }
+.scenes-header .segmented button { font-size: var(--text-xs); }
+.character-item {
+  display: grid; gap: 1px; width: 100%; padding: var(--space-2);
+  border: none; border-radius: var(--radius-md); background: transparent; text-align: left;
+}
+.character-item:hover { background: var(--bg-hover); }
+.character-name { font-weight: var(--weight-medium); font-size: var(--text-xs); letter-spacing: 0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.character-counts { font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 .scenes-empty { padding: var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
 
 /* The page itself: 12pt monospace is 10 characters per inch, so ch units match the rules. */
