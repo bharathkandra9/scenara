@@ -4,7 +4,7 @@ import { writeScreenplay } from "../editor/model";
 import { MemoryStore } from "../local/browserStore";
 import { BrowserWorkspace } from "../local/browserWorkspace";
 import { addCharacter, addedCharacters, characterRole, profileFragment, removeCharacter, storyCharacters } from "./characters";
-import { scriptCharacters } from "./scriptCharacters";
+import { projectScreenplays, scriptCharacters } from "./scripts";
 
 describe("characters added by hand", () => {
   it("are known by their bare name, and keep their profile when removed and added again", () => {
@@ -51,7 +51,7 @@ describe("scriptCharacters", () => {
     await write("Draft 2", [{ type: "character", text: "Maya (V.O.)" }, { type: "dialogue", text: "Run." }]);
     await ws.createDocument(p.id, "Story", "story");
 
-    expect(await scriptCharacters(ws, p.id)).toEqual([
+    expect(scriptCharacters(await projectScreenplays(ws, p.id))).toEqual([
       { name: "MAYA", speeches: 2, scenes: 2, screenplays: ["Draft 1", "Draft 2"] },
       { name: "BEN", speeches: 1, scenes: 1, screenplays: ["Draft 1"] },
     ]);

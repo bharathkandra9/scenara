@@ -10,8 +10,9 @@ import {
   addCharacter, addedCharacters, characterRole, profileFragment, removeCharacter, storyCharacters,
   type CharacterSummary, type ProfileField, type ScriptAppearance,
 } from "./characters";
-import { scriptCharacters } from "./scriptCharacters";
+import { projectScreenplays, scriptCharacters } from "./scripts";
 import { StoryFieldEditor } from "./StoryFieldEditor";
+import { useDocVersion } from "./useDocVersion";
 
 const sections: { field: ProfileField; label: string; hint: string; single?: boolean }[] = [
   { field: "role", label: "Role", hint: "Their part in the story, in a few words: the hero, her mentor, the rival.", single: true },
@@ -19,17 +20,6 @@ const sections: { field: ProfileField; label: string; hint: string; single?: boo
   { field: "want", label: "Wants", hint: "What they are after, and what stands in their way." },
   { field: "arc", label: "Arc", hint: "How they change between the first page and the last." },
 ];
-
-/** Re-renders when the story document changes, from here or anyone else. */
-function useDocVersion(doc: Doc): number {
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const bump = () => setVersion((v) => v + 1);
-    doc.on("update", bump);
-    return () => doc.off("update", bump);
-  }, [doc]);
-  return version;
-}
 
 export interface CharacterProfilesProps {
   doc: Doc;
@@ -50,7 +40,7 @@ export function CharacterProfiles({ doc, projectId, editable, selected, onSelect
   useEffect(() => {
     let active = true;
     setScript({ status: "loading" });
-    scriptCharacters(api, projectId).then(
+    projectScreenplays(api, projectId).then(scriptCharacters).then(
       (value) => active && setScript({ status: "ready", value }),
       (error: unknown) => active && setScript({ status: "failed", error }),
     );
