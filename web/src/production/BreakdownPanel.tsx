@@ -5,7 +5,7 @@ import { plural } from "../ui/app/format";
 import { IconButton } from "../ui/components/Button";
 import { characterName } from "../ui/workspace/outline";
 import {
-  breakdownElements, categoryLabels, formatEighths, tagCategories,
+  breakdownElements, categoryLabels, formatEighths, pagesLabel, tagCategories,
   type SceneBreakdown, type Tag, type TagCategory,
 } from "./breakdown";
 
@@ -96,7 +96,7 @@ function ElementList({ scenes, onReveal }: { scenes: SceneBreakdown[]; onReveal:
   const total = scenes.reduce((sum, s) => sum + s.eighths, 0);
   return (
     <div className="breakdown-sheet">
-      <p className="breakdown-hint">{plural(scenes.length, "scene")}, {formatEighths(total)} pages in all.</p>
+      <p className="breakdown-hint">{plural(scenes.length, "scene")}, {pagesLabel(total)} in all.</p>
       {tagCategories.filter((c) => elements[c]?.length).map((category) => (
         <section key={category} className="breakdown-group" data-tag={category}>
           <h3><span className="tag-swatch" aria-hidden />{categoryLabels[category]}<span className="breakdown-count">{elements[category]!.length}</span></h3>

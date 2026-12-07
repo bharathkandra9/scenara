@@ -17,6 +17,7 @@ export function SaveState({ status, readOnly }: { status: SyncStatus; readOnly: 
     saving: { icon: <LoaderCircle size={15} className="spinner" aria-hidden />, label: "Saving", hint: "Sending your latest changes", cls: "save-state" },
     saved: { icon: <CloudCheck size={15} aria-hidden />, label: "Saved", hint: "All changes are saved", cls: "save-state ok" },
     retrying: { icon: <CloudOff size={15} aria-hidden />, label: "Offline", hint: "Changes are kept here and will be saved when the connection returns", cls: "save-state warn" },
+    failed: { icon: <CloudOff size={15} aria-hidden />, label: "Not saved", hint: "The server refused your latest changes", cls: "save-state danger" },
   }[status];
   return (
     <Tip label={content.hint}>

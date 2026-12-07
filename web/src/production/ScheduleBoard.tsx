@@ -4,7 +4,7 @@ import type { Doc } from "yjs";
 import { plural } from "../ui/app/format";
 import { Button, IconButton } from "../ui/components/Button";
 import { Select } from "../ui/components/Select";
-import { formatEighths, type SceneBreakdown } from "./breakdown";
+import { formatEighths, pagesLabel, type SceneBreakdown } from "./breakdown";
 import { CallSheetView, dateLabel } from "./CallSheetView";
 import { addDay, castNumbers, moveStrip, removeDay, setDayDate, stripboard, stripKind, type Strip } from "./schedule";
 
@@ -115,7 +115,7 @@ export function ScheduleBoard({ doc, title, scenes, keys, editable, onReveal }: 
       <div className="schedule-toolbar">
         {editable && <Button size="sm" icon={CalendarPlus} onClick={() => addDay(doc)}>Add shoot day</Button>}
         <span className="schedule-summary">
-          {plural(board.days.length, "day")} · {scheduled} of {plural(scenes.length, "scene")} scheduled · {formatEighths(total)} pages
+          {plural(board.days.length, "day")} · {scheduled} of {plural(scenes.length, "scene")} scheduled · {pagesLabel(total)}
         </span>
       </div>
       {cast.size > 0 && (
@@ -130,7 +130,7 @@ export function ScheduleBoard({ doc, title, scenes, keys, editable, onReveal }: 
             <input type="date" className="input" value={d.date} aria-label={`Day ${d.number} date`} disabled={!editable}
               onChange={(e) => setDayDate(doc, d.id, e.target.value)} />
             {d.date && <span className="shoot-day-date">{dateLabel(d.date)}</span>}
-            <span className="shoot-day-total">{plural(d.strips.length, "scene")} · {formatEighths(d.eighths)} pages</span>
+            <span className="shoot-day-total">{plural(d.strips.length, "scene")} · {pagesLabel(d.eighths)}</span>
             <Button size="sm" icon={ClipboardList} onClick={() => setSheetDay(d.id)}>Call sheet</Button>
             {editable && <IconButton icon={Trash} size="sm" label={`Remove day ${d.number}`} onClick={() => removeDay(doc, d.id)} />}
           </header>
@@ -158,7 +158,7 @@ function StripRow({ strip, cast, selected, draggable, onSelect, onKeyDown }: {
     <button type="button" className="strip" data-kind={stripKind(s)} aria-pressed={selected} draggable={draggable}
       onDragStart={(e) => { e.dataTransfer.setData(dragType, strip.key); e.dataTransfer.effectAllowed = "move"; }}
       onClick={onSelect} onKeyDown={onKeyDown}
-      aria-label={`Scene ${s.number}: ${s.heading}, ${formatEighths(s.eighths)} pages`}>
+      aria-label={`Scene ${s.number}: ${s.heading}, ${pagesLabel(s.eighths)}`}>
       <span className="strip-number">{s.number}</span>
       <span className="strip-setting">{[s.setting, s.time].filter(Boolean).join(" · ") || "—"}</span>
       <span className="strip-location">{s.location || s.heading}</span>

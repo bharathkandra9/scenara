@@ -8,7 +8,7 @@ import { Button, IconButton } from "../ui/components/Button";
 import { useToast } from "../ui/components/Toast";
 import { errorMessage } from "../ui/useAsync";
 import { useDocVersion } from "../story/useDocVersion";
-import { formatEighths } from "./breakdown";
+import { formatEighths, pagesLabel } from "./breakdown";
 import {
   callSheet, setActor, setAddress, setCastCall, setContact, setDayDetail,
   type CallField, type ContactField, type DayField,
@@ -125,7 +125,7 @@ export function CallSheetView({ doc, title, days, day, castNumbers, editable, on
         </section>
 
         <section>
-          <h2>Scenes <small>{plural(sheet.scenes.length, "scene")} · {formatEighths(sheet.eighths)} pages</small></h2>
+          <h2>Scenes <small>{plural(sheet.scenes.length, "scene")} · {pagesLabel(sheet.eighths)}</small></h2>
           <table className="call-table">
             <thead><tr><th>Sc</th><th>Set</th><th>D/N</th><th>Pages</th><th>Cast</th></tr></thead>
             <tbody>

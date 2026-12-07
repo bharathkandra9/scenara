@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { loadRules, currentFormatVersion, paginate, type Element } from "../engine";
 import { writeScreenplay, ydocToScreenplay } from "../editor/model";
 import { yFragmentName } from "../editor/schema";
-import { addTag, breakdownElements, formatEighths, parseHeading, readTags, removeTag, sceneBreakdowns, tagAt } from "./breakdown";
+import { addTag, breakdownElements, formatEighths, pagesLabel, parseHeading, readTags, removeTag, sceneBreakdowns, tagAt } from "./breakdown";
 
 const script: Element[] = [
   { type: "scene_heading", text: "INT. PROJECTION BOOTH - NIGHT" },
@@ -126,5 +126,14 @@ describe("scene breakdowns", () => {
 
   it("write lengths as a breakdown sheet does", () => {
     expect([1, 3, 8, 11, 16].map(formatEighths)).toEqual(["1/8", "3/8", "1", "1 3/8", "2"]);
+  });
+});
+
+describe("pagesLabel", () => {
+  it("says page for exactly one page", () => {
+    expect(pagesLabel(8)).toBe("1 page");
+    expect(pagesLabel(4)).toBe("4/8 pages");
+    expect(pagesLabel(19)).toBe("2 3/8 pages");
+    expect(pagesLabel(0)).toBe("0 pages");
   });
 });

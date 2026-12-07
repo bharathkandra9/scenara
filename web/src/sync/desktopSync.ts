@@ -101,7 +101,26 @@ export function notOnThisComputer(remote: Project[], links: SyncLinks): Project[
  * one here deletes it on the server: see deleteSyncedDocument). Content of
  * documents already linked syncs when they are opened.
  */
-export async function reconcileProject(
+export function reconcileProject(
+  local: WorkspaceApi,
+  sync: Linker,
+  localProjectId: string,
+  remoteProjectId: string,
+): Promise<SyncLinks> {
+  // One at a time per project: each run reads the links when it starts, so
+  // two at once could both copy the same new document.
+  const previous = reconciling.get(localProjectId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(() => reconcileOnce(local, sync, localProjectId, remoteProjectId));
+  reconciling.set(localProjectId, run);
+  void run.catch(() => undefined).finally(() => {
+    if (reconciling.get(localProjectId) === run) reconciling.delete(localProjectId);
+  });
+  return run;
+}
+
+const reconciling = new Map<string, Promise<SyncLinks>>();
+
+async function reconcileOnce(
   local: WorkspaceApi,
   sync: Linker,
   localProjectId: string,

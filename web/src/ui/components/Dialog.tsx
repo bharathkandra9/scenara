@@ -15,10 +15,12 @@ export interface DialogProps {
   className?: string;
   /** Wraps body and footer in a form, so Enter submits. */
   onSubmit?: (event: FormEvent) => void;
+  /** Keeps the dialog open on a click or pointer stroke outside it. */
+  keepOpenOnOutsideClick?: boolean;
 }
 
 /** A modal dialog: focus is trapped inside and Escape closes it. */
-export function Dialog({ open, onOpenChange, title, description, children, footer, wide, className, onSubmit }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, wide, className, onSubmit, keepOpenOnOutsideClick }: DialogProps) {
   const inner = (
     <>
       {children && <div className="dialog-body">{children}</div>}
@@ -29,7 +31,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="dialog-overlay" />
-        <D.Content className={["dialog", wide && "dialog-wide", className].filter(Boolean).join(" ")} {...(description ? {} : { "aria-describedby": undefined })}>
+        <D.Content className={["dialog", wide && "dialog-wide", className].filter(Boolean).join(" ")} {...(description ? {} : { "aria-describedby": undefined })}
+          {...(keepOpenOnOutsideClick ? { onInteractOutside: (e: Event) => e.preventDefault() } : {})}>
           <div className="dialog-header">
             <div>
               <D.Title className="dialog-title">{title}</D.Title>

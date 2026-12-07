@@ -81,6 +81,13 @@ export function SyncWarnings({ session, state, accessEnded, noun }: {
           <Callout tone="warning">Can’t reach the server. Your changes are kept and will be saved automatically when the connection returns.</Callout>
         </div>
       )}
+      {state.status === "failed" && !accessEnded && (
+        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
+          <Callout tone="danger">
+            Your latest changes couldn’t be saved{state.syncError ? ` (${state.syncError.replace(/\.$/, "")})` : ""}. The {noun} may have been deleted, or your access changed. Copy anything you need to keep before leaving.
+          </Callout>
+        </div>
+      )}
       {desktop?.links.documents[session.meta.id] && state.remoteStatus === "retrying" && !accessEnded && (
         <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
           <Callout tone="warning">Can’t reach your account. Your changes are saved on this computer and will sync when the connection returns.</Callout>

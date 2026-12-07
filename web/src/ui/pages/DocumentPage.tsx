@@ -74,6 +74,12 @@ function useDocumentSession(projectId: string, documentId: string): SessionState
   const remoteId = desktop?.signedIn ? desktop.links.documents[documentId] : undefined;
   const remoteProjectId = desktop?.signedIn ? desktop.links.projects[projectId] : undefined;
   const remoteApi = desktop?.client.remote;
+  // Read when the document opens. A link that appears later (a new document
+  // reaching the account) is attached by the effect below, without reopening.
+  const links = useRef({ remoteId, remoteProjectId });
+  links.current = { remoteId, remoteProjectId };
+  /** The account's copy attached after opening, stopped with the document. */
+  const attached = useRef<{ sync: DocumentSync } | undefined>(undefined);
 
   useEffect(() => {
     let active = true;
@@ -88,16 +94,17 @@ function useDocumentSession(projectId: string, documentId: string): SessionState
     });
     // The account's copy merges into the same Yjs document; the local copy
     // stays usable when the server cannot be reached.
-    let remote = remoteId && remoteProjectId && remoteApi
-      ? { id: remoteId, sync: new DocumentSync(remoteApi, remoteId, { ...defaultSyncOptions, onStatus: (s) => active && setRemoteStatus(s) }, sync.doc) }
+    const { remoteId: openId, remoteProjectId: openProjectId } = links.current;
+    let remote = openId && openProjectId && remoteApi
+      ? { id: openId, sync: new DocumentSync(remoteApi, openId, { ...defaultSyncOptions, onStatus: (s) => active && setRemoteStatus(s) }, sync.doc) }
       : undefined;
     (async () => {
       const [meta, project] = await Promise.all([api.getDocument(documentId), api.getProject(projectId)]);
       await sync.load();
       let role = project.role;
-      if (remote && remoteApi && remoteProjectId) {
+      if (remote && remoteApi && openProjectId) {
         try {
-          const [remoteProject] = await Promise.all([remoteApi.getProject(remoteProjectId), remote.sync.load()]);
+          const [remoteProject] = await Promise.all([remoteApi.getProject(openProjectId), remote.sync.load()]);
           role = remoteProject.role ?? role;
         } catch {
           // Offline, or signed out meanwhile: work on this computer's copy;
@@ -109,13 +116,58 @@ function useDocumentSession(projectId: string, documentId: string): SessionState
       }
       if (active) setSession({ status: "ready", value: { meta, project, sync, readOnly: role === "viewer", role: role ?? "owner", ...(remote ? { remote } : {}) } });
     })().catch((error: unknown) => active && setSession({ status: "failed", error }));
+    // Closing or reloading the tab: send what's queued, and ask the browser
+    // to confirm leaving while edits are still unsent.
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const pending = [sync, remote?.sync, attached.current?.sync].filter((s) => s?.hasPendingChanges);
+      if (pending.length === 0) return;
+      for (const s of pending) void s?.flush();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       active = false;
+      window.removeEventListener("beforeunload", onBeforeUnload);
       void remote?.sync.destroy();
+      void attached.current?.sync.destroy();
+      attached.current = undefined;
       void sync.destroy();
     };
-    // desktop changes identity when links reload; the ids and remoteApi are what matter.
-  }, [api, projectId, documentId, attempt, remoteId, remoteProjectId, remoteApi]);
+    // desktop changes identity when links reload; remoteApi is what matters.
+  }, [api, projectId, documentId, attempt, remoteApi]);
+
+  // The document was linked to the account after it opened (it was just
+  // created or imported, and synced in the background): start syncing the
+  // account's copy into the open document.
+  const ready = session.status === "ready" ? session.value : undefined;
+  const attach = ready && !ready.remote && remoteId && remoteProjectId && remoteApi
+    ? { sync: ready.sync, remoteId, remoteProjectId, remoteApi }
+    : undefined;
+  useEffect(() => {
+    if (!attach) return;
+    let active = true;
+    const remote = { id: attach.remoteId, sync: new DocumentSync(attach.remoteApi, attach.remoteId, { ...defaultSyncOptions, onStatus: (s) => active && setRemoteStatus(s) }, attach.sync.doc) };
+    let handedOver = false;
+    (async () => {
+      const [remoteProject] = await Promise.all([attach.remoteApi.getProject(attach.remoteProjectId), remote.sync.load()]);
+      if (!active) return;
+      handedOver = true;
+      attached.current = remote;
+      setSession((s) => {
+        if (s.status !== "ready" || s.value.sync !== attach.sync) return s;
+        const role = remoteProject.role ?? s.value.role;
+        return { status: "ready", value: { ...s.value, remote, role, readOnly: role === "viewer" } };
+      });
+    })().catch(() => {
+      // Offline: this computer's copy carries on; it syncs when next opened.
+      if (active) setRemoteStatus("retrying");
+    });
+    return () => {
+      active = false;
+      // Once handed over, the document's own effect stops it when it closes.
+      if (!handedOver) void remote.sync.destroy();
+    };
+  }, [attach?.sync, attach?.remoteId, attach?.remoteProjectId, attach?.remoteApi]);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
   return { session, status, syncError, remoteStatus, retry };
@@ -324,6 +376,13 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
 
   // The breakdown: tags beside the text, gathered scene by scene.
   const [selection, setSelection] = useState<EditorSelection>(null);
+  // The element the caret was last in. A selection across elements has no
+  // single range, but the scene it's in shouldn't change because of that.
+  const [caretElement, setCaretElement] = useState(0);
+  const onSelectionChange = useCallback((s: EditorSelection) => {
+    setSelection(s);
+    if (s) setCaretElement(s.element);
+  }, []);
   const docVersion = useDocVersion(sync.doc);
   const breakdown = mode === "breakdown";
   const production = breakdown || fullModes.includes(mode);
@@ -334,7 +393,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
     () => (production ? sceneBreakdowns(elements, tags, pages, rules.page.linesPerPage) : []),
     [production, elements, tags, pages, rules],
   );
-  const currentScene = selection ? breakdownScenes.findLastIndex((s) => s.element <= selection.element) : 0;
+  const currentScene = Math.max(0, breakdownScenes.findLastIndex((s) => s.element <= caretElement));
   const tagUnder = selection ? tagAt(tags, selection) : undefined;
   const canTag = !readOnly && !accessEnded && selection !== null && selection.to > selection.from;
   const tag = (category: TagCategory) => {
@@ -515,7 +574,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             <div className="desk" ref={deskRef} data-breakdown={breakdown || undefined} hidden={fullModes.includes(mode)}>
               <div hidden={mode === "pages"}>
                 <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange}
-                  onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} onSelectionChange={setSelection} />
+                  onTypeChange={setType} onDualChange={setDual} onSearchChange={setSearchStatus} onSelectionChange={onSelectionChange} />
               </div>
               {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
             </div>

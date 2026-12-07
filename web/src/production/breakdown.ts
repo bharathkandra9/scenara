@@ -246,6 +246,11 @@ export function formatEighths(eighths: number): string {
   return whole === 0 ? `${rest}/8` : `${whole} ${rest}/8`;
 }
 
+/** A length in pages with its unit: "1 page", "4/8 pages", "2 3/8 pages". */
+export function pagesLabel(eighths: number): string {
+  return `${formatEighths(eighths)} ${eighths === 8 ? "page" : "pages"}`;
+}
+
 export interface ElementUse {
   name: string;
   /** The numbers of the scenes it is in. */

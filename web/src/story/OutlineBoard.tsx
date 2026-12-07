@@ -156,10 +156,11 @@ function ActTitle({ title, editable, onRename }: { title: string; editable: bool
   return (
     <input className="act-title" value={value} aria-label="Act title" maxLength={80} placeholder="Untitled act"
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => value.trim() !== title && onRename(value.trim())}
+      // Read the field itself: on Escape it is reset just before blurring, when state hasn't caught up.
+      onBlur={(e) => { const next = e.currentTarget.value.trim(); if (next !== title) onRename(next); }}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") { setValue(title); e.currentTarget.blur(); }
+        if (e.key === "Escape") { e.currentTarget.value = title; setValue(title); e.currentTarget.blur(); }
       }} />
   );
 }

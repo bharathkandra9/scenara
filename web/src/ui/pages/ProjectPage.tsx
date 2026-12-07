@@ -191,14 +191,23 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
       const isFdx = /\.fdx$/i.test(file.name);
       const screenplay = await (isFdx ? api.importFdx(file.text) : api.importFountain(file.text));
       const title = file.name.replace(/\.(fountain|txt|fdx)$/i, "") || "Imported screenplay";
-      const doc = await api.createDocument(project.id, title);
-      // The imported screenplay becomes the document's first Yjs update.
+      // The imported screenplay becomes the document's first Yjs update. It's
+      // built before the document is created, so a failure leaves nothing behind.
       // The editor's libraries load only when needed, keeping the first page light.
       const [Y, { writeScreenplay }] = await Promise.all([import("yjs"), import("../../editor/model")]);
       const ydoc = new Y.Doc();
       writeScreenplay(ydoc, screenplay);
-      await api.appendUpdate(doc.id, Y.encodeStateAsUpdate(ydoc));
+      const update = Y.encodeStateAsUpdate(ydoc);
       ydoc.destroy();
+      const doc = await api.createDocument(project.id, title);
+      try {
+        await api.appendUpdate(doc.id, update);
+      } catch (e) {
+        // Don't leave an empty screenplay named after the file. Best effort:
+        // the error worth showing is the one that stopped the import.
+        await api.deleteDocument(doc.id).catch(() => undefined);
+        throw e;
+      }
       refreshProjects();
       syncLater();
       const scenes = screenplay.elements.filter((e) => e.type === "scene_heading").length;

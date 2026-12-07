@@ -10,6 +10,8 @@ class FakeServer implements SyncApi {
   projections: { seqThrough: number; screenplay: Screenplay }[] = [];
   nextSeq = 1;
   failAppends = 0;
+  /** When set, every append is refused with this error, as for a deleted document. */
+  refuse: ApiError | undefined;
   /** When set, appends fail with compact_required while the log holds this many updates. */
   logLimit: number | undefined;
 
@@ -24,6 +26,7 @@ class FakeServer implements SyncApi {
   }
 
   async appendUpdate(_id: string, data: Uint8Array): Promise<number> {
+    if (this.refuse) throw this.refuse;
     if (this.failAppends > 0) {
       this.failAppends--;
       throw new ApiError(0, "network_error", "offline");
@@ -163,6 +166,38 @@ describe("DocumentSync", () => {
     type(sync, "Last words");
     await sync.destroy();
     expect(await server.contents()).toBe("Last words");
+  });
+
+  it("keeps sending edits after being destroyed while offline", async () => {
+    const server = new FakeServer();
+    server.failAppends = 2;
+    const sync = new DocumentSync(server, "doc", options());
+    await sync.load();
+    type(sync, "Written offline");
+    let closed = false;
+    void sync.destroy().then(() => (closed = true));
+    await vi.advanceTimersByTimeAsync(1_000); // the first retry fails too
+    expect(closed).toBe(false);
+    expect(server.log).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2_000); // back online
+    expect(closed).toBe(true);
+    expect(await server.contents()).toBe("Written offline");
+  });
+
+  it("stops retrying when the server refuses the edits", async () => {
+    const server = new FakeServer();
+    server.refuse = new ApiError(404, "not_found", "document not found");
+    const statuses: SyncStatus[] = [];
+    const errors: unknown[] = [];
+    const sync = new DocumentSync(server, "doc", options({ onStatus: (s) => statuses.push(s), onError: (e) => errors.push(e) }));
+    await sync.load();
+    type(sync, "Nowhere to go");
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(statuses).toEqual(["saved", "saving", "failed"]);
+    expect(errors).toHaveLength(1);
+    expect(sync.hasPendingChanges).toBe(true);
+    await sync.destroy(); // returns, rather than waiting for a send that will never succeed
   });
 
   it("treats a newer stored projection as success", async () => {

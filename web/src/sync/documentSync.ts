@@ -17,7 +17,19 @@ export interface SyncApi {
   ): Promise<void>;
 }
 
-export type SyncStatus = "loading" | "saved" | "saving" | "retrying";
+/**
+ * "retrying": sending failed for a reason that may pass (offline, a server
+ * error); it is tried again. "failed": the server refused the changes (the
+ * document is gone, or access was removed); they are not retried.
+ */
+export type SyncStatus = "loading" | "saved" | "saving" | "retrying" | "failed";
+
+/** Whether a failed send can succeed if tried again. */
+function isTransient(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  if (e.code === "network_error") return true;
+  return e.status >= 500 || e.status === 408 || e.status === 429 || e.status === 0;
+}
 
 export interface SyncOptions {
   /** How long to gather keystrokes into one update before sending. */
@@ -60,6 +72,8 @@ export class DocumentSync {
   private status: SyncStatus = "loading";
   private destroyed = false;
   private destroying = false;
+  /** Set while destroy() waits for the queue to empty. */
+  private drained: (() => void) | undefined;
 
   constructor(
     private readonly api: SyncApi,
@@ -156,18 +170,24 @@ export class DocumentSync {
     }
   }
 
-  /** Stops syncing. Sends what is queued first, if it can. */
+  /**
+   * Stops syncing. Edits still queued are not dropped: if they can't be sent
+   * now, retrying carries on in the background until they are, or until the
+   * server refuses them. Resolves once nothing is left to send.
+   */
   async destroy(): Promise<void> {
     if (this.destroyed || this.destroying) return;
     this.destroying = true;
     this.doc.off("update", this.onUpdate);
-    try {
-      if (this.pending.length > 0) await this.flush();
-    } finally {
-      this.destroyed = true;
-      clearTimeout(this.flushTimer);
-      if (this.ownsDoc) this.doc.destroy();
+    if (this.pending.length > 0 && this.status !== "failed") {
+      await new Promise<void>((resolve) => {
+        this.drained = resolve;
+        void this.flush();
+      });
     }
+    this.destroyed = true;
+    clearTimeout(this.flushTimer);
+    if (this.ownsDoc) this.doc.destroy();
   }
 
   private onUpdate = (update: Uint8Array, origin: unknown) => {
@@ -202,6 +222,11 @@ export class DocumentSync {
           if (await this.compact(true)) continue;
         }
         this.options.onError?.(e);
+        if (!isTransient(e)) {
+          this.setStatus("failed");
+          this.finishDraining();
+          return;
+        }
         this.setStatus("retrying");
         this.scheduleRetry();
         return;
@@ -213,7 +238,14 @@ export class DocumentSync {
     if (this.pending.length === 0) {
       this.setStatus("saved");
       if (this.sentSinceCompaction >= this.options.compactEvery) await this.compact();
+      this.finishDraining();
     }
+  }
+
+  private finishDraining() {
+    const done = this.drained;
+    this.drained = undefined;
+    done?.();
   }
 
   private scheduleRetry() {

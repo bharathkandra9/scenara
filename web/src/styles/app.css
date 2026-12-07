@@ -222,6 +222,7 @@
 
 .save-state { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
 .save-state.warn { color: var(--warning); }
+.save-state.danger { color: var(--danger); }
 .save-state.ok svg { color: var(--success); }
 
 /* Scene navigator */
@@ -696,6 +697,9 @@ input.budget-account-name:focus { outline: none; border-color: var(--accent); bo
 .sketch-swatches, .sketch-sizes { display: flex; gap: var(--space-1); }
 .sketch-swatch { width: 1.5rem; height: 1.5rem; border-radius: 999px; border: 2px solid var(--bg-surface); box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
 .sketch-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
+/* Dark ink on a dark dialog: an inner rim keeps the swatch visible. */
+[data-theme="dark"] .sketch-swatch { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 0 0 1px var(--border-strong); }
+[data-theme="dark"] .sketch-swatch[aria-checked="true"] { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 0 0 2px var(--accent); }
 .sketch-size { width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .sketch-size span { display: block; border-radius: 999px; background: var(--fg); }
 .sketch-size[aria-checked="true"] { border-color: var(--accent); }
@@ -706,4 +710,5 @@ input.budget-account-name:focus { outline: none; border-color: var(--accent); bo
 .sketch-page canvas[role="img"] { touch-action: none; cursor: crosshair; }
 .sketch-page[data-tool="eraser"] canvas[role="img"] { cursor: cell; }
 .sketch-hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.sketch-error { margin: 0 auto 0 0; font-size: var(--text-sm); color: var(--danger); }
+.sketch-error { margin: 0 auto 0 0; align-self: center; font-size: var(--text-sm); color: var(--danger); }
+.sketch-confirm { margin: 0 auto 0 0; align-self: center; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--fg); }
