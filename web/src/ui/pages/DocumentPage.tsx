@@ -1,4 +1,4 @@
-import { Download, Ellipsis, FileDown, FileText, Keyboard, ListTree, Pencil, Share2 } from "lucide-react";
+import { Download, Ellipsis, FileDown, FileText, Keyboard, Search as SearchIcon, ListTree, Pencil, Share2 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -27,6 +27,8 @@ import { errorMessage, type AsyncState } from "../useAsync";
 import { LiveState, SaveState } from "../workspace/indicators";
 import { runtimeLabel, sceneOutline, wordCount } from "../workspace/outline";
 import { SceneNavigator } from "../workspace/SceneNavigator";
+import { FindBar, findKeys } from "../workspace/FindBar";
+import type { SearchQuery, SearchStatus } from "../../editor/search";
 import { isNotFound } from "./errors";
 import { NotFoundPage } from "./NotFoundPage";
 import { fountainFilter } from "./ProjectPage";
@@ -248,6 +250,32 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
   }, []);
   useHotkey("mod+\\", toggleScenes);
 
+  // Find and replace. ⌘F opens the bar (or refocuses it), starting from the
+  // selected text; it searches the editor, so it switches to Write.
+  const [finding, setFinding] = useState<{ text: string; seq: number } | null>(null);
+  const [searchStatus, setSearchStatus] = useState<SearchStatus>({ count: 0, current: -1 });
+  const openFind = useCallback(() => {
+    setMode("write");
+    // From the editor, start from its selection; from the bar itself, keep
+    // what is being searched for.
+    const inBar = document.activeElement?.closest(".find-bar") != null;
+    const text = inBar ? "" : editorRef.current?.selectedText() ?? "";
+    setFinding((f) => ({ text, seq: (f?.seq ?? 0) + 1 }));
+  }, []);
+  const closeFind = useCallback(() => {
+    setFinding(null);
+    editorRef.current?.find({ text: "" });
+    editorRef.current?.focus();
+  }, []);
+  useHotkey("mod+f", openFind);
+  const onFind = useCallback((q: SearchQuery) => editorRef.current?.find(q), []);
+  const onNext = useCallback((step: 1 | -1) => editorRef.current?.findNext(step), []);
+  const onReplace = useCallback((r: string) => editorRef.current?.replace(r), []);
+  const onReplaceAll = useCallback((r: string) => {
+    const n = editorRef.current?.replaceAll(r) ?? 0;
+    if (n > 0) toast.success(`Replaced ${plural(n, "match", "matches")}`, "Undo reverts it in one step.");
+  }, [toast]);
+
   const pages = useMemo(() => paginate(rules, elements), [rules, elements]);
   const scenes = useMemo(() => sceneOutline(elements), [elements]);
   const words = useMemo(() => wordCount(elements), [elements]);
@@ -325,6 +353,8 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
         </Menu>
         <Menu trigger={<IconButton icon={Ellipsis} label="Screenplay actions" />} label="Screenplay actions">
           <MenuItem icon={Pencil} onSelect={() => setRenaming(true)} disabled={readOnly}>Rename</MenuItem>
+          <MenuItem icon={SearchIcon} onSelect={openFind} keys={findKeys}>{readOnly ? "Find" : "Find and replace"}</MenuItem>
+          <MenuSeparator />
           <MenuItem icon={FileDown} onSelect={() => void exportPdf()}>Export as PDF</MenuItem>
           <MenuItem icon={Download} onSelect={() => void exportFountain()}>Export as Fountain</MenuItem>
           <MenuSeparator />
@@ -372,11 +402,17 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
               <ToggleGroup.Item value="write"><Pencil size={13} aria-hidden />Write</ToggleGroup.Item>
               <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
             </ToggleGroup.Root>
-            <div className="editor-bar-end" />
+            <div className="editor-bar-end">
+              <IconButton icon={SearchIcon} label={readOnly ? "Find" : "Find and replace"} keys={findKeys} size="sm" onClick={openFind} />
+            </div>
           </div>
+          {finding && (
+            <FindBar initial={finding} status={searchStatus} canReplace={!readOnly && !accessEnded}
+              onFind={onFind} onNext={onNext} onReplace={onReplace} onReplaceAll={onReplaceAll} onClose={closeFind} />
+          )}
           <div className="desk" ref={deskRef}>
             <div hidden={mode !== "write"}>
-              <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} />
+              <ScreenplayEditor ref={editorRef} doc={sync.doc} rules={rules} editable={!readOnly && !accessEnded} onChange={onChange} onTypeChange={setType} onSearchChange={setSearchStatus} />
             </div>
             {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
           </div>

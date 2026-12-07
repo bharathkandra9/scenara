@@ -7,6 +7,7 @@ export { elementLabels } from "./labels";
 import { currentType, ScreenplayBehaviour, setType } from "./behaviour";
 import { docToElements } from "./model";
 import { schemaExtensions, yFragmentName } from "./schema";
+import { Search, searchCommands, searchStatus, type SearchQuery, type SearchStatus } from "./search";
 import { elementCss } from "./styles";
 
 /** What the surrounding workspace can ask of the editor. */
@@ -16,6 +17,16 @@ export interface EditorHandle {
   /** Scrolls to an element (by its position in the document) and, when editable, puts the cursor there. */
   revealElement(index: number): void;
   focus(): void;
+  /** Highlights every match of query; empty text clears the search. */
+  find(query: SearchQuery): void;
+  /** Moves to the next match, or the previous one with step -1. */
+  findNext(step: 1 | -1): void;
+  /** Replaces the current match and moves to the next. */
+  replace(replacement: string): void;
+  /** Replaces every match, as one change, and returns how many there were. */
+  replaceAll(replacement: string): number;
+  /** The selected text, to search for, if it is on one line. */
+  selectedText(): string;
 }
 
 export interface ScreenplayEditorProps {
@@ -27,16 +38,19 @@ export interface ScreenplayEditorProps {
   onChange: (elements: Element[]) => void;
   /** Called when the element type at the cursor changes. */
   onTypeChange?: (type: ElementType) => void;
+  /** Called when the number of matches or the current match changes. */
+  onSearchChange?: (status: SearchStatus) => void;
   ref?: Ref<EditorHandle>;
 }
 
-export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, ref }: ScreenplayEditorProps) {
+export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange, onSearchChange, ref }: ScreenplayEditorProps) {
   const editor = useEditor(
     {
       extensions: [
         ...schemaExtensions,
         Collaboration.configure({ document: doc, field: yFragmentName }),
         ScreenplayBehaviour.configure({ rules }),
+        Search,
       ],
       // Create the editor after render: binding to the Y.Doc fires an update
       // straight away, which must not reach the parent mid-render.
@@ -52,6 +66,15 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
   const css = useMemo(() => elementCss(rules), [rules]);
 
   useEffect(() => onTypeChange?.(type), [type, onTypeChange]);
+
+  const search = useEditorState({
+    editor,
+    selector: ({ editor }) => (editor ? searchStatus(editor.state) : { count: 0, current: -1 }),
+    equalityFn: (a, b) => a?.count === b?.count && a?.current === b?.current,
+  });
+  useEffect(() => {
+    if (search) onSearchChange?.(search);
+  }, [search, onSearchChange]);
 
   useImperativeHandle(ref, () => ({
     setType(next) {
@@ -75,6 +98,29 @@ export function ScreenplayEditor({ doc, rules, editable, onChange, onTypeChange,
     },
     focus() {
       editor?.commands.focus();
+    },
+    find(query) {
+      if (editor) editor.view.dispatch(query.text === "" ? searchCommands.clear(editor.state) : searchCommands.set(editor.state, query));
+    },
+    findNext(step) {
+      const tr = editor && searchCommands.move(editor.state, step);
+      if (tr) editor.view.dispatch(tr);
+    },
+    replace(replacement) {
+      const tr = editor?.isEditable ? searchCommands.replace(editor.state, replacement) : null;
+      if (tr) editor!.view.dispatch(tr);
+    },
+    replaceAll(replacement) {
+      const all = editor?.isEditable ? searchCommands.replaceAll(editor.state, replacement) : null;
+      if (!all) return 0;
+      editor!.view.dispatch(all.tr);
+      return all.count;
+    },
+    selectedText() {
+      if (!editor) return "";
+      const { from, to, empty } = editor.state.selection;
+      const text = empty ? "" : editor.state.doc.textBetween(from, to, "\n");
+      return text.includes("\n") ? "" : text;
     },
   }), [editor]);
 
