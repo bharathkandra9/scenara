@@ -12,12 +12,11 @@ import type { Page, TitleField } from "../engine";
  * The result is plain ASCII, so it can be saved like any text file.
  */
 export function screenplayPdf(input: { title: string; titlePage?: TitleField[]; pages: Page[] }): string {
-  const pdf = new PdfWriter();
   const contents: string[] = [];
   if (input.titlePage && input.titlePage.length > 0) contents.push(titlePageContent(input.titlePage));
   for (const page of input.pages) contents.push(pageContent(page));
   if (contents.length === 0) contents.push(""); // a blank page, rather than an invalid file
-  return pdf.write(contents, input.title);
+  return writePdf(contents, input.title);
 }
 
 /** The characters in text that the PDF cannot show, each once. */
@@ -118,7 +117,7 @@ function isIgnorable(ch: string): boolean {
 }
 
 /** A PDF literal string body, in ASCII: special and non-ASCII bytes are escaped. */
-function pdfString(text: string): string {
+export function pdfString(text: string): string {
   let out = "";
   for (const ch of text.normalize("NFC")) {
     if (isIgnorable(ch)) continue;
@@ -130,13 +129,21 @@ function pdfString(text: string): string {
   return out;
 }
 
-function num(n: number): string {
+export function num(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "");
 }
 
 // --- File structure ------------------------------------------------------------
 
-/** The minimum of PDF 1.4: a catalog, a page tree, one font and the pages. */
+/**
+ * Writes a PDF from page content streams (US Letter). fonts names the
+ * built-in fonts the streams use, by resource name: { F1: "Courier" }.
+ */
+export function writePdf(contents: string[], title: string, fonts: Record<string, string> = { F1: "Courier" }): string {
+  return new PdfWriter().write(contents.length > 0 ? contents : [""], title, fonts);
+}
+
+/** The minimum of PDF 1.4: a catalog, a page tree, the fonts and the pages. */
 class PdfWriter {
   private readonly objects: string[] = [];
 
@@ -145,16 +152,18 @@ class PdfWriter {
     return this.objects.length; // object numbers start at 1
   }
 
-  write(contents: string[], title: string): string {
+  write(contents: string[], title: string, fonts: Record<string, string>): string {
     const catalog = this.add(""); // filled in once the page tree's number is known
     const pagesRef = this.add("");
-    const font = this.add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
+    const fontRefs = Object.entries(fonts)
+      .map(([name, base]) => `/${name} ${this.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${base} /Encoding /WinAnsiEncoding >>`)} 0 R`)
+      .join(" ");
     const kids: number[] = [];
     for (const content of contents) {
       const stream = this.add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
       kids.push(this.add(
         `<< /Type /Page /Parent ${pagesRef} 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] ` +
-          `/Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${stream} 0 R >>`,
+          `/Resources << /Font << ${fontRefs} >> >> /Contents ${stream} 0 R >>`,
       ));
     }
     this.objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRef} 0 R >>`;

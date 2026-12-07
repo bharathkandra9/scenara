@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, CalendarPlus, Crosshair, Trash } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarPlus, ClipboardList, Crosshair, Trash } from "lucide-react";
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import type { Doc } from "yjs";
 import { plural } from "../ui/app/format";
 import { Button, IconButton } from "../ui/components/Button";
 import { Select } from "../ui/components/Select";
 import { formatEighths, type SceneBreakdown } from "./breakdown";
+import { CallSheetView, dateLabel } from "./CallSheetView";
 import { addDay, castNumbers, moveStrip, removeDay, setDayDate, stripboard, stripKind, type Strip } from "./schedule";
 
 const dragType = "application/x-scenara-strip";
@@ -12,6 +13,8 @@ const unscheduled = "unscheduled";
 
 export interface ScheduleBoardProps {
   doc: Doc;
+  /** The production's name, for call sheets. */
+  title: string;
   scenes: SceneBreakdown[];
   /** elementKeys for the same screenplay. */
   keys: string[];
@@ -20,8 +23,9 @@ export interface ScheduleBoardProps {
 }
 
 /** The stripboard: one strip per scene, grouped into shoot days. */
-export function ScheduleBoard({ doc, scenes, keys, editable, onReveal }: ScheduleBoardProps) {
+export function ScheduleBoard({ doc, title, scenes, keys, editable, onReveal }: ScheduleBoardProps) {
   const [selected, setSelected] = useState<string>();
+  const [sheetDay, setSheetDay] = useState<string>();
   const [drop, setDrop] = useState<{ day: string; index: number } | null>(null);
   const board = stripboard(doc, scenes, keys);
   const cast = castNumbers(scenes);
@@ -98,6 +102,14 @@ export function ScheduleBoard({ doc, scenes, keys, editable, onReveal }: Schedul
     </ol>
   );
 
+  const sheet = board.days.find((d) => d.id === sheetDay);
+  if (sheet) {
+    return (
+      <CallSheetView doc={doc} title={title} days={board.days} day={sheet} castNumbers={cast} editable={editable}
+        onDay={setSheetDay} onBack={() => setSheetDay(undefined)} />
+    );
+  }
+
   return (
     <div className="schedule">
       <div className="schedule-toolbar">
@@ -117,7 +129,9 @@ export function ScheduleBoard({ doc, scenes, keys, editable, onReveal }: Schedul
             <h2>Day {d.number}</h2>
             <input type="date" className="input" value={d.date} aria-label={`Day ${d.number} date`} disabled={!editable}
               onChange={(e) => setDayDate(doc, d.id, e.target.value)} />
+            {d.date && <span className="shoot-day-date">{dateLabel(d.date)}</span>}
             <span className="shoot-day-total">{plural(d.strips.length, "scene")} · {formatEighths(d.eighths)} pages</span>
+            <Button size="sm" icon={ClipboardList} onClick={() => setSheetDay(d.id)}>Call sheet</Button>
             {editable && <IconButton icon={Trash} size="sm" label={`Remove day ${d.number}`} onClick={() => removeDay(doc, d.id)} />}
           </header>
           {section(d.id, d.strips, editable ? "Drag scenes here, or open a scene and choose this day." : "No scenes yet.")}

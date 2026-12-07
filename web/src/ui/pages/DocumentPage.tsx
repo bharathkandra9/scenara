@@ -478,7 +478,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
               {mode === "pages" && <PagesView pages={pages} lineCount={rules.page.linesPerPage} />}
             </div>
             {mode === "schedule" && (
-              <ScheduleBoard doc={sync.doc} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} onReveal={reveal} />
+              <ScheduleBoard doc={sync.doc} title={project.title} scenes={breakdownScenes} keys={keys} editable={!readOnly && !accessEnded} onReveal={reveal} />
             )}
             {breakdown && (
               <BreakdownPanel scenes={breakdownScenes} current={currentScene} editable={!readOnly && !accessEnded}
