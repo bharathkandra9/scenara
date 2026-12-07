@@ -201,7 +201,8 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
       ydoc.destroy();
       refreshProjects();
       syncLater();
-      toast.success(`Imported “${title}”`, plural(screenplay.elements.length, "element"));
+      const scenes = screenplay.elements.filter((e) => e.type === "scene_heading").length;
+      toast.success(`Imported “${title}”`, scenes ? plural(scenes, "scene") : "No scene headings found");
       open(doc);
     } catch (e) {
       toast.error("The file could not be imported", errorMessage(e));

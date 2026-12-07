@@ -454,16 +454,16 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             {groupOf(mode) === "production" && (
               <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="Production tool"
                 onValueChange={(v) => v && setMode(v as Mode)}>
-                <ToggleGroup.Item value="breakdown"><ClipboardList size={13} aria-hidden />Breakdown</ToggleGroup.Item>
-                <ToggleGroup.Item value="schedule"><CalendarDays size={13} aria-hidden />Schedule</ToggleGroup.Item>
-                <ToggleGroup.Item value="budget"><Wallet size={13} aria-hidden />Budget</ToggleGroup.Item>
+                <ToggleGroup.Item value="breakdown" title="Breakdown"><ClipboardList size={13} aria-hidden /><span className="seg-label">Breakdown</span></ToggleGroup.Item>
+                <ToggleGroup.Item value="schedule" title="Schedule"><CalendarDays size={13} aria-hidden /><span className="seg-label">Schedule</span></ToggleGroup.Item>
+                <ToggleGroup.Item value="budget" title="Budget"><Wallet size={13} aria-hidden /><span className="seg-label">Budget</span></ToggleGroup.Item>
               </ToggleGroup.Root>
             )}
             {groupOf(mode) === "board" && (
               <ToggleGroup.Root type="single" className="segmented" value={mode} aria-label="Board tool"
                 onValueChange={(v) => v && setMode(v as Mode)}>
-                <ToggleGroup.Item value="shots"><ListVideo size={13} aria-hidden />Shots</ToggleGroup.Item>
-                <ToggleGroup.Item value="storyboard"><LayoutGrid size={13} aria-hidden />Storyboard</ToggleGroup.Item>
+                <ToggleGroup.Item value="shots" title="Shots"><ListVideo size={13} aria-hidden /><span className="seg-label">Shots</span></ToggleGroup.Item>
+                <ToggleGroup.Item value="storyboard" title="Storyboard"><LayoutGrid size={13} aria-hidden /><span className="seg-label">Storyboard</span></ToggleGroup.Item>
               </ToggleGroup.Root>
             )}
             {!scenesOpen && <IconButton icon={ListTree} label="Show scenes and characters" keys={[modKey, "\\"]} size="sm" onClick={toggleScenes} />}
@@ -485,7 +485,7 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
             )}
             {breakdown && !readOnly && !accessEnded && tagUnder && (
               <Button size="sm" variant="ghost" icon={X} onClick={() => { untag([tagUnder]); editorRef.current?.focus(); }}>
-                Untag “{tagUnder.text.length > 24 ? `${tagUnder.text.slice(0, 23)}…` : tagUnder.text}”
+                Untag “{tagUnder.text.length > 16 ? `${tagUnder.text.slice(0, 15)}…` : tagUnder.text}”
               </Button>
             )}
             {mode === "write" && !readOnly && dual.inSpeech && (
@@ -494,12 +494,12 @@ function Workspace({ session, status, syncError, remoteStatus }: WorkspaceProps)
                 onClick={() => editorRef.current?.toggleDual()} />
             )}
             </div>
-            <ToggleGroup.Root type="single" className="segmented" value={groupOf(mode)} aria-label="View"
+            <ToggleGroup.Root type="single" className="segmented view-switch" value={groupOf(mode)} aria-label="View"
               onValueChange={(v) => v && showGroup(v as ModeGroup)}>
-              <ToggleGroup.Item value="write"><Pencil size={13} aria-hidden />Write</ToggleGroup.Item>
-              <ToggleGroup.Item value="production"><Clapperboard size={13} aria-hidden />Production</ToggleGroup.Item>
-              <ToggleGroup.Item value="board"><Camera size={13} aria-hidden />Board</ToggleGroup.Item>
-              <ToggleGroup.Item value="pages"><FileText size={13} aria-hidden />Pages</ToggleGroup.Item>
+              <ToggleGroup.Item value="write" title="Write"><Pencil size={13} aria-hidden /><span className="seg-label">Write</span></ToggleGroup.Item>
+              <ToggleGroup.Item value="production" title="Production"><Clapperboard size={13} aria-hidden /><span className="seg-label">Production</span></ToggleGroup.Item>
+              <ToggleGroup.Item value="board" title="Board"><Camera size={13} aria-hidden /><span className="seg-label">Board</span></ToggleGroup.Item>
+              <ToggleGroup.Item value="pages" title="Pages"><FileText size={13} aria-hidden /><span className="seg-label">Pages</span></ToggleGroup.Item>
             </ToggleGroup.Root>
             <div className="editor-bar-end">
               <IconButton icon={Focus} label="Focus mode" keys={[modKey, "⇧", "F"]} size="sm" onClick={toggleFocus} />

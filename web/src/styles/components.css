@@ -220,7 +220,7 @@
   font-size: var(--text-sm); font-weight: var(--weight-medium);
 }
 .segmented button:hover { color: var(--fg); }
-.segmented button[data-state="on"] { background: var(--bg-surface); color: var(--fg); box-shadow: var(--shadow-sm); }
+.segmented button[data-state="on"] { background: var(--bg-raised); color: var(--fg); box-shadow: var(--shadow-sm); }
 
 .muted { color: var(--fg-muted); }
 .subtle { color: var(--fg-subtle); }
