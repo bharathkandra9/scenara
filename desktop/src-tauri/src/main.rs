@@ -72,10 +72,10 @@ fn main() {
         }
     };
     app.run(|handle, event| {
-        if let RunEvent::Exit = event {
-            if let Some(sidecar) = handle.try_state::<Sidecar>() {
-                sidecar.stop();
-            }
+        if let RunEvent::Exit = event
+            && let Some(sidecar) = handle.try_state::<Sidecar>()
+        {
+            sidecar.stop();
         }
     });
 }

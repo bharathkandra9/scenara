@@ -62,6 +62,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		MaxHeaderBytes:    cfg.MaxHeaderBytes,
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
@@ -86,18 +87,27 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger, listener net.List
 func buildHandler(cfg Config, logger *slog.Logger, store *postgres.Store, signIn *auth.Service, hub *live.Hub) (http.Handler, error) {
 	svc := workspace.NewService(store, workspace.Options{
 		FormatVersions: spec.ScreenplayFormatVersions(), Now: time.Now, Members: store,
+		MaxUpdateBytes: cfg.MaxUpdateBytes, MaxLogBytes: cfg.MaxLogBytes,
 	})
 	api, err := httpapi.New(httpapi.Options{
-		Logger:       logger,
-		MaxBodyBytes: cfg.MaxBodyBytes,
-		Workspace:    svc,
-		Guard:        signIn.Guard(httpapi.AllowsAnonymous),
+		Logger:                logger,
+		MaxBodyBytes:          cfg.MaxBodyBytes,
+		MaxAnonymousBodyBytes: cfg.MaxAnonymousBodyBytes,
+		Workspace:             svc,
+		Guard:                 signIn.Guard(httpapi.AllowsAnonymous),
 		Identity: func(ctx context.Context) (httpapi.Identity, bool) {
 			u, ok := auth.UserFrom(ctx)
 			return httpapi.Identity{ID: u.ID, Email: u.Email, Name: u.Name}, ok
 		},
 		SignIn: &httpapi.SignIn{Provider: cfg.OIDCProviderName, Domains: cfg.AllowedEmailDomains},
-		Live:   &httpapi.LiveOptions{Hub: hub, PingInterval: cfg.LivePingInterval, MaxDuration: cfg.LiveMaxDuration},
+		Live: &httpapi.LiveOptions{
+			Hub: hub, PingInterval: cfg.LivePingInterval, MaxDuration: cfg.LiveMaxDuration,
+			StillSignedIn: func(r *http.Request) bool {
+				signedIn, ok := auth.UserFrom(r.Context())
+				u, valid, err := signIn.SessionUser(r)
+				return ok && err == nil && valid && u.ID == signedIn.ID
+			},
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API: %w", err)

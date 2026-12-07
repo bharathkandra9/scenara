@@ -149,6 +149,8 @@ func TestDesktopLoginIsValidated(t *testing.T) {
 		"remote host": func(q url.Values) { q.Set("redirect_uri", "http://192.0.2.1:53682/callback") },
 		"https":       func(q url.Values) { q.Set("redirect_uri", "https://127.0.0.1:53682/callback") },
 		"no port":     func(q url.Values) { q.Set("redirect_uri", "http://127.0.0.1/callback") },
+		"port zero":   func(q url.Values) { q.Set("redirect_uri", "http://127.0.0.1:0/callback") },
+		"huge port":   func(q url.Values) { q.Set("redirect_uri", "http://127.0.0.1:"+strings.Repeat("9", 5000)+"/callback") },
 		"other path":  func(q url.Values) { q.Set("redirect_uri", "http://127.0.0.1:53682/elsewhere") },
 		"no state":    func(q url.Values) { q.Del("state") },
 		"plain PKCE":  func(q url.Values) { q.Set("code_challenge_method", "plain") },

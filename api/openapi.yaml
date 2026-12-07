@@ -460,7 +460,13 @@ paths:
     post:
       operationId: appendUpdate
       summary: Append one binary Yjs update to the document's log.
-      description: The server stores the update without decoding it (ADR 0002).
+      description: |
+        The server stores the update without decoding it (ADR 0002).
+
+        A server may cap the size of one update (413 `body_too_large`) and
+        of a document's uncompacted log. When the log is full it answers
+        409 `compact_required`: compact the document (`POST /compact`),
+        then send the update again.
       requestBody:
         required: true
         content:
@@ -496,7 +502,7 @@ paths:
 
         The server closes the connection with code 4000 when it has been
         open for the server's maximum duration, and 1008 when the caller
-        loses access. Reconnect after 4000 and after network failures, with
+        loses access or its sign-in ends. Reconnect after 4000 and after network failures, with
         backoff. Answers 404 where live updates are not offered (the
         desktop sidecar).
       responses:
@@ -1008,6 +1014,7 @@ components:
         - not_found
         - method_not_allowed
         - conflict
+        - compact_required
         - unauthorized
         - forbidden
         - internal_error

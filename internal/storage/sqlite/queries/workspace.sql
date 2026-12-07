@@ -50,6 +50,10 @@ SELECT seq, data FROM document_updates
 WHERE document_id = ? AND seq > ?
 ORDER BY seq;
 
+-- name: UpdateLogBytes :one
+SELECT CAST(COALESCE(SUM(length(data)), 0) AS INTEGER) AS bytes
+FROM document_updates WHERE document_id = ?;
+
 -- name: LatestSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) AS latest
 FROM document_updates WHERE document_id = ?;

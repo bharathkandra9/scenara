@@ -27,6 +27,9 @@ type Options struct {
 	Logger *slog.Logger
 	// MaxBodyBytes caps request bodies. Required, at least 1.
 	MaxBodyBytes int64
+	// MaxAnonymousBodyBytes caps bodies on the routes anyone may call
+	// (AllowsAnonymous) more tightly. Optional: zero means MaxBodyBytes.
+	MaxAnonymousBodyBytes int64
 	// Workspace serves projects, documents and document sync. Required.
 	Workspace *workspace.Service
 	// Guard wraps the routes with the platform's access checks, inside
@@ -53,12 +56,17 @@ type LiveOptions struct {
 	// MaxDuration is how long a connection may stay open before the client
 	// must reconnect, which checks its sign-in again. Required.
 	MaxDuration time.Duration
+	// StillSignedIn reports whether the request's sign-in is still valid.
+	// It is checked with access on every ping, so signing out or a session
+	// expiring ends the connection. Optional: nil where nobody signs in.
+	StillSignedIn func(*http.Request) bool
 }
 
 type liveConfig struct {
-	hub          *live.Hub
-	pingInterval time.Duration
-	maxDuration  time.Duration
+	hub           *live.Hub
+	pingInterval  time.Duration
+	maxDuration   time.Duration
+	stillSignedIn func(*http.Request) bool
 }
 
 // ErrInvalidOptions reports Options that New cannot build a handler from.
@@ -133,7 +141,7 @@ func New(opts Options) (http.Handler, error) {
 		if l.Hub == nil || l.PingInterval <= 0 || l.MaxDuration <= 0 {
 			return nil, fmt.Errorf("%w: Live needs a Hub, a PingInterval and a MaxDuration", ErrInvalidOptions)
 		}
-		a.live = &liveConfig{hub: l.Hub, pingInterval: l.PingInterval, maxDuration: l.MaxDuration}
+		a.live = &liveConfig{hub: l.Hub, pingInterval: l.PingInterval, maxDuration: l.MaxDuration, stillSignedIn: l.StillSignedIn}
 	}
 
 	mux := http.NewServeMux()
@@ -149,7 +157,7 @@ func New(opts Options) (http.Handler, error) {
 		WriteError(w, r, a.logger, http.StatusNotFound, codeNotFound, "no such endpoint")
 	}))
 
-	var h http.Handler = withBodyLimit(opts.MaxBodyBytes, mux)
+	var h http.Handler = withBodyLimit(opts.MaxBodyBytes, opts.MaxAnonymousBodyBytes, mux)
 	if opts.Guard != nil {
 		h = opts.Guard(h)
 	}

@@ -28,6 +28,11 @@ var (
 	ErrInvalid = errors.New("invalid input")
 	// ErrStale means a snapshot or projection is older than the one stored.
 	ErrStale = errors.New("stale")
+	// ErrTooLarge means an update is bigger than the service allows.
+	ErrTooLarge = errors.New("too large")
+	// ErrLogFull means a document's update log has reached its limit; the
+	// client compacts it (Compact) and tries again.
+	ErrLogFull = errors.New("update log full")
 )
 
 // MaxTitleLength is the longest project or document title, in characters.
@@ -114,6 +119,8 @@ type Store interface {
 
 	// AppendUpdate adds to the log and marks the document and project updated.
 	AppendUpdate(ctx context.Context, documentID string, data []byte, at time.Time) (int64, error)
+	// UpdateLogBytes is the total size of a document's uncompacted updates.
+	UpdateLogBytes(ctx context.Context, documentID string) (int64, error)
 	SyncState(ctx context.Context, documentID string, after int64) (SyncState, error)
 	// Compact stores the snapshot and drops the updates it includes. It
 	// returns ErrInvalid if SeqThrough is past the log, and ErrStale if a
@@ -133,6 +140,11 @@ type Options struct {
 	// Members enables multi-user access. Nil means a single-user deployment,
 	// where only the local actor may act.
 	Members MemberStore
+	// MaxUpdateBytes caps one update, and MaxLogBytes the uncompacted log
+	// of one document, so one account cannot fill the server's memory or
+	// disk. Zero means no limit, for the single-user desktop.
+	MaxUpdateBytes int64
+	MaxLogBytes    int64
 }
 
 // Service applies the workspace rules, including who may do what, on top
@@ -142,6 +154,8 @@ type Service struct {
 	members        MemberStore
 	now            func() time.Time
 	formatVersions map[int]bool
+	maxUpdateBytes int64
+	maxLogBytes    int64
 }
 
 // NewService returns a service.
@@ -152,8 +166,13 @@ func NewService(store Store, opts Options) *Service {
 	}
 	return &Service{
 		store: store, members: opts.Members, now: opts.Now, formatVersions: versions,
+		maxUpdateBytes: opts.MaxUpdateBytes, maxLogBytes: opts.MaxLogBytes,
 	}
 }
+
+// MaxUpdateBytes is the largest update AppendUpdate accepts; zero means
+// no limit.
+func (s *Service) MaxUpdateBytes() int64 { return s.maxUpdateBytes }
 
 // SupportsSharing reports whether projects can have several members.
 func (s *Service) SupportsSharing() bool { return s.members != nil }
@@ -389,8 +408,23 @@ func (s *Service) AppendUpdate(ctx context.Context, documentID string, data []by
 	if len(data) == 0 {
 		return 0, fmt.Errorf("%w: update is empty", ErrInvalid)
 	}
+	if s.maxUpdateBytes > 0 && int64(len(data)) > s.maxUpdateBytes {
+		return 0, fmt.Errorf("%w: an update may be at most %d bytes", ErrTooLarge, s.maxUpdateBytes)
+	}
 	if _, err := s.authorizeDocument(ctx, documentID, permWrite); err != nil {
 		return 0, err
+	}
+	if s.maxLogBytes > 0 {
+		// Concurrent appends can pass this check together, so the log can
+		// overshoot by at most one update per request in flight: bounded,
+		// since each update is capped too.
+		size, err := s.store.UpdateLogBytes(ctx, documentID)
+		if err != nil {
+			return 0, err
+		}
+		if size+int64(len(data)) > s.maxLogBytes {
+			return 0, fmt.Errorf("%w: compact the document and try again", ErrLogFull)
+		}
 	}
 	return s.store.AppendUpdate(ctx, documentID, data, s.timestamp())
 }

@@ -393,6 +393,18 @@ func (q *Queries) TouchProject(ctx context.Context, arg TouchProjectParams) erro
 	return err
 }
 
+const updateLogBytes = `-- name: UpdateLogBytes :one
+SELECT CAST(COALESCE(SUM(length(data)), 0) AS INTEGER) AS bytes
+FROM document_updates WHERE document_id = ?
+`
+
+func (q *Queries) UpdateLogBytes(ctx context.Context, documentID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, updateLogBytes, documentID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
+}
+
 const upsertProjection = `-- name: UpsertProjection :execrows
 INSERT INTO document_projections (document_id, seq_through, state_vector, format_version, screenplay, created_at)
 VALUES (?, ?, ?, ?, ?, ?)

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -298,5 +299,21 @@ func TestNormalizeServer(t *testing.T) {
 		if (want == "") != (err != nil) || got != want {
 			t.Errorf("%q: %q, %v; want %q", in, got, err, want)
 		}
+	}
+}
+
+func TestTheServerCannotRedirectTheSignIn(t *testing.T) {
+	var followed atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Store(true) }))
+	t.Cleanup(elsewhere.Close)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(server.Close)
+	h := newService(t, t.TempDir(), func(string) error { return nil }).Handler()
+
+	rec := call(t, h, http.MethodPost, Prefix+"account/sign-in", `{"server":"`+server.URL+`"}`, nil)
+	if rec.Code == http.StatusAccepted || followed.Load() {
+		t.Errorf("sign-in followed a redirect: %d %s, followed %v", rec.Code, rec.Body, followed.Load())
 	}
 }
