@@ -7,6 +7,7 @@ import { colorFor, fullTime, initials, plural, relativeTime } from "../app/forma
 import { useHotkey } from "../app/hotkeys";
 import { Topbar } from "../app/Topbar";
 import { Button, IconButton } from "../components/Button";
+import { FirstPage } from "../components/ScriptArt";
 import { ConfirmDialog } from "../components/Dialog";
 import { Badge, Callout, EmptyState, LoadError, Skeleton } from "../components/Feedback";
 import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
@@ -271,7 +272,7 @@ function ProjectContents({ project, documents, reload }: ProjectContentsProps) {
           {!canWrite && <Callout>You can read everything in this project. Ask an owner for edit access to make changes.</Callout>}
 
           {documents.length === 0 ? (
-            <EmptyState icon={FileText} title="Nothing here yet"
+            <EmptyState icon={FileText} art={<FirstPage />} title="Nothing here yet"
               actions={canWrite && (
                 <>
                   <Button icon={Upload} busy={importing} onClick={() => void importScreenplay()}>Import</Button>

@@ -161,7 +161,7 @@ function StripRow({ strip, cast, selected, draggable, onSelect, onKeyDown }: {
       aria-label={`Scene ${s.number}: ${s.heading}, ${pagesLabel(s.eighths)}`}>
       <span className="strip-number">{s.number}</span>
       <span className="strip-setting">{[s.setting, s.time].filter(Boolean).join(" · ") || "—"}</span>
-      <span className="strip-location">{s.location || s.heading}</span>
+      <span className="strip-location" title={s.heading}>{s.set || s.location || s.heading}</span>
       <span className="strip-cast" title={s.cast.join(", ")}>{ids.join(", ")}</span>
       <span className="strip-length">{formatEighths(s.eighths)}</span>
     </button>

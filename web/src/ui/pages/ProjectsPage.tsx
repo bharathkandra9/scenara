@@ -8,6 +8,7 @@ import { useHotkey } from "../app/hotkeys";
 import { Topbar } from "../app/Topbar";
 import { Button, IconButton } from "../components/Button";
 import { ConfirmDialog } from "../components/Dialog";
+import { ScriptCover } from "../components/ScriptArt";
 import { Badge, EmptyState, LoadError, Skeleton } from "../components/Feedback";
 import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
 import { Select } from "../components/Select";
@@ -101,8 +102,7 @@ export function ProjectsPage() {
             <div className="card-grid" aria-busy="true" aria-label="Loading projects">
               {[0, 1, 2, 3].map((i) => (
                 <div key={i} className="project-card">
-                  <Skeleton width="2.25rem" height="2.25rem" radius="10px" />
-                  <Skeleton width="70%" height="1.1rem" />
+                  <Skeleton width="100%" height="8.5rem" radius="10px" />
                   <Skeleton width="45%" height="0.8rem" />
                 </div>
               ))}
@@ -110,7 +110,7 @@ export function ProjectsPage() {
           )}
           {projects.status === "failed" && <LoadError message={`Projects could not be loaded. ${errorMessage(projects.error)}`} onRetry={refreshProjects} />}
           {projects.status === "ready" && total === 0 && (
-            <EmptyState icon={FolderOpen} title="Start your first project"
+            <EmptyState icon={FolderOpen} art={<ScriptCover title="Untitled" color="var(--accent)" heading="span" className="empty-cover" />} title="Start your first project"
               actions={<Button variant="primary" icon={FolderPlus} onClick={() => setCreating(true)}>New project</Button>}>
               A project holds a film's screenplays and drafts. Create one, then write or import a screenplay into it.
             </EmptyState>
@@ -175,20 +175,17 @@ function ProjectCard({ project: p, accounts, synced, onRename, onDelete }: Proje
   return (
     <article className="project-card">
       <Link to={projectPath(p.id)} className="card-link" aria-label={`Open ${p.title}`} />
-      <div className="card-top">
-        <span className="project-icon" style={{ background: colorFor(p.id) }} aria-hidden>{initials(p.title)}</span>
+      <ScriptCover title={p.title} color={colorFor(p.id)} />
+      <div className="card-meta">
+        <span className="card-edited" title={fullTime(p.updatedAt)}>Edited {relativeTime(p.updatedAt)}</span>
+        {accounts && !owner && <Badge tone="accent"><Users size={12} aria-hidden />{roleLabels[role]}</Badge>}
+        {synced && <Badge><Cloud size={12} aria-hidden />Synced</Badge>}
         <Menu trigger={<IconButton icon={Ellipsis} label={`Actions for ${p.title}`} size="sm" noTooltip />} label={`Actions for ${p.title}`}>
           <MenuItem icon={FolderOpen} onSelect={() => navigate(projectPath(p.id))}>Open</MenuItem>
           <MenuItem icon={Pencil} onSelect={onRename} disabled={!owner}>Rename</MenuItem>
           <MenuSeparator />
           <MenuItem icon={Trash} onSelect={onDelete} disabled={!owner} danger>Delete…</MenuItem>
         </Menu>
-      </div>
-      <h2 className="card-title">{p.title}</h2>
-      <div className="card-meta">
-        <span title={fullTime(p.updatedAt)}>Edited {relativeTime(p.updatedAt)}</span>
-        {accounts && !owner && <Badge tone="accent"><Users size={12} aria-hidden />{roleLabels[role]}</Badge>}
-        {synced && <Badge><Cloud size={12} aria-hidden />Synced</Badge>}
       </div>
     </article>
   );
