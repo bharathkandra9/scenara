@@ -24,15 +24,17 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 
 export interface EmptyStateProps {
   icon: LucideIcon;
+  /** A picture to show in place of the icon. */
+  art?: ReactNode;
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
 }
 
-export function EmptyState({ icon: Icon, title, children, actions }: EmptyStateProps) {
+export function EmptyState({ icon: Icon, art, title, children, actions }: EmptyStateProps) {
   return (
-    <div className="empty">
-      <span className="empty-icon"><Icon size={22} aria-hidden /></span>
+    <div className="empty" data-art={art ? "" : undefined}>
+      {art ?? <span className="empty-icon"><Icon size={22} aria-hidden /></span>}
       <h2>{title}</h2>
       {children && <p>{children}</p>}
       {actions && <div className="empty-actions">{actions}</div>}

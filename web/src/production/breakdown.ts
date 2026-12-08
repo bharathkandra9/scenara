@@ -160,9 +160,17 @@ export interface SceneBreakdown {
   element: number;
   /** INT, EXT, INT/EXT, or "" when the heading doesn't say. */
   setting: string;
+  /** The place, for counting places: the part before the first dash. */
   location: string;
-  /** The time of day: what follows the dash in the heading. */
+  /** The place with any sub-location ("COTTAGE - KITCHEN"), for strips. */
+  set: string;
+  /** The time of day, as parseHeading reads it. */
   time: string;
+  /**
+   * The time of day the scene is lit for: its own, or for CONTINUOUS, LATER
+   * and the like, that of the scene before it.
+   */
+  lighting: string;
   /** The page the scene starts on. */
   page: number;
   /** The scene's length in eighths of a page, at least one. */
@@ -176,15 +184,28 @@ export interface SceneBreakdown {
 
 const interior = /^[\t\n\f\r ]*(INT|I\/E)\b/i;
 const exterior = /^[\t\n\f\r ]*(EXT|EST|INT\.?\/EXT|I\/E)\b/i;
-const timeOfDay = /[\t\n\f\r ]+[-–—][\t\n\f\r ]+([^\n]*)$/;
+const prefix = /^[\t\n\f\r ]*(INT\.?\/EXT|I\/E|INT|EXT|EST)[.\t\n\f\r ]+/i;
+const dash = /[\t\n\f\r ]+[-–—][\t\n\f\r ]+/;
+/** Times that carry on from the scene before. */
+const continuity = new Set(["LATER", "MOMENTS LATER", "CONTINUOUS", "SAME", "SAME TIME"]);
+/** Words that name a time of day (or its continuity) in a heading. */
+const timeWords = new Set(["DAY", "NIGHT", "MORNING", "AFTERNOON", "EVENING", "DUSK", "DAWN", "SUNRISE", "SUNSET", "NOON", "MIDNIGHT", "LATER", "MOMENTS LATER", "CONTINUOUS", "SAME", "SAME TIME"]);
 
-/** The setting, location and time of day in a heading, read as the Go engine's statistics read them. */
-export function parseHeading(heading: string): { setting: string; location: string; time: string } {
+/**
+ * The parts of a heading. location is the place as the Go engine's
+ * statistics name it, the part before the first dash ("KEEPER'S COTTAGE"),
+ * for counting places. set keeps any sub-location ("KEEPER'S COTTAGE -
+ * KITCHEN"), for strips. time is the first part after the place that is a
+ * time of day, or else the last part: "STREET - NIGHT - CONTINUOUS" is night.
+ */
+export function parseHeading(heading: string): { setting: string; location: string; set: string; time: string } {
   const int = interior.test(heading);
   const ext = exterior.test(heading);
   const setting = int && ext ? "INT/EXT" : int ? "INT" : ext ? "EXT" : "";
-  const time = toUpper(trimSpace(timeOfDay.exec(heading)?.[1] ?? ""));
-  return { setting, location: locationName(heading), time };
+  const parts = toUpper(heading.split("\n")[0]!.replace(prefix, "")).split(dash).map(trimSpace);
+  let at = parts.findIndex((p, i) => i > 0 && timeWords.has(p.replace(/[()]/g, "").trim()));
+  if (at < 0) at = parts.length > 1 ? parts.length - 1 : parts.length;
+  return { setting, location: locationName(heading), set: parts.slice(0, at).join(" - "), time: parts[at] ?? "" };
 }
 
 /** An item's text, tidied so the same thing tagged twice reads the same. */
@@ -208,7 +229,11 @@ export function sceneBreakdowns(elements: readonly Element[], tags: readonly Tag
     }
     return undefined;
   };
+  let lastLighting = "";
   return outline.map((scene, s) => {
+    const heading = parseHeading(elements[scene.index]!.text);
+    const lighting = continuity.has(heading.time) ? lastLighting : heading.time;
+    lastLighting = lighting;
     const next = outline[s + 1]?.index ?? elements.length;
     const start = lineOf(scene.index, next) ?? endLine;
     const end = (s + 1 < outline.length ? lineOf(next, elements.length) : undefined) ?? endLine;
@@ -228,7 +253,8 @@ export function sceneBreakdowns(elements: readonly Element[], tags: readonly Tag
       number: scene.number,
       heading: scene.heading,
       element: scene.index,
-      ...parseHeading(elements[scene.index]!.text),
+      ...heading,
+      lighting,
       page: Math.floor(start / linesPerPage) + 1,
       eighths: Math.max(1, Math.round(((end - start) * 8) / linesPerPage)),
       cast,
@@ -244,6 +270,11 @@ export function formatEighths(eighths: number): string {
   const rest = eighths % 8;
   if (rest === 0) return String(whole);
   return whole === 0 ? `${rest}/8` : `${whole} ${rest}/8`;
+}
+
+/** A length in pages with its unit: "1 page", "4/8 pages", "2 3/8 pages". */
+export function pagesLabel(eighths: number): string {
+  return `${formatEighths(eighths)} ${eighths === 8 ? "page" : "pages"}`;
 }
 
 export interface ElementUse {

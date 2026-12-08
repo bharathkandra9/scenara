@@ -138,8 +138,15 @@ const columns: { field: LineField; label: string; numeric?: boolean }[] = [
 
 function AccountCard({ doc, account, money, editable }: { doc: Doc; account: AccountTotal; money: (cents: number) => string; editable: boolean }) {
   const canEdit = editable && !account.unfiled;
+  const empty = account.lines.length === 0;
+  const addButton = canEdit && (
+    <button type="button" className="budget-add-line" onClick={() => addLine(doc, account.id)}>
+      <Plus size={13} aria-hidden />Add line
+    </button>
+  );
+  // An empty account is one quiet row, so a fresh budget reads as a list, not a wall of cards.
   return (
-    <div className="budget-account">
+    <div className="budget-account" data-empty={empty || undefined}>
       <div className="budget-account-head">
         {canEdit ? (
           <input className="budget-account-name" value={account.name} aria-label="Account name" maxLength={80}
@@ -147,8 +154,9 @@ function AccountCard({ doc, account, money, editable }: { doc: Doc; account: Acc
         ) : (
           <span className="budget-account-name">{account.name}</span>
         )}
+        {empty && addButton}
         <span className="budget-account-total">{money(account.total)}</span>
-        {canEdit && account.lines.length === 0 && (
+        {canEdit && empty && (
           <IconButton icon={Trash} size="sm" label={`Remove ${account.name || "account"}`} onClick={() => removeAccount(doc, account.id)} />
         )}
       </div>
@@ -175,11 +183,7 @@ function AccountCard({ doc, account, money, editable }: { doc: Doc; account: Acc
           </tbody>
         </table>
       )}
-      {canEdit && (
-        <button type="button" className="budget-add-line" onClick={() => addLine(doc, account.id)}>
-          <Plus size={13} aria-hidden />Add line
-        </button>
-      )}
+      {!empty && addButton}
     </div>
   );
 }

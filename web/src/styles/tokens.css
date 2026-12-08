@@ -60,6 +60,7 @@
   --bg-app: #f6f6f4;
   --bg-sidebar: #efefec;
   --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
   --bg-subtle: #f3f3f1;
   --bg-hover: rgb(20 22 28 / 0.05);
   --bg-active: rgb(20 22 28 / 0.08);
@@ -106,6 +107,8 @@
   --bg-app: #16171a;
   --bg-sidebar: #111214;
   --bg-surface: #1e2024;
+  /* Above a tinted track, like the selected part of a segmented control. */
+  --bg-raised: #34363c;
   --bg-subtle: #24262b;
   --bg-hover: rgb(255 255 255 / 0.05);
   --bg-active: rgb(255 255 255 / 0.09);

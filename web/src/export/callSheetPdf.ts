@@ -1,4 +1,4 @@
-import { formatEighths } from "../production/breakdown";
+import { formatEighths, pagesLabel } from "../production/breakdown";
 import type { CallSheet } from "../production/callsheet";
 import { num, pdfString, writePdf } from "./pdf";
 
@@ -57,7 +57,7 @@ export function callSheetPdf(sheet: CallSheet, dateLabel: string): string {
   if (details.hospital.trim()) doc.pair("Nearest hospital", details.hospital);
 
   // What's shot, in order.
-  doc.section(`Scenes · ${formatEighths(sheet.eighths)} pages`);
+  doc.section(`Scenes · ${pagesLabel(sheet.eighths)}`);
   doc.table(
     [{ label: "Sc", width: 40 }, { label: "Set", width: 250 }, { label: "D/N", width: 80 }, { label: "Pages", width: 50 }, { label: "Cast", width: contentWidth - 420 }],
     sheet.scenes.map((s) => [

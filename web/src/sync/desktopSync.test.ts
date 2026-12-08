@@ -66,6 +66,20 @@ describe("desktop sync", () => {
     expect(kinds(await local.listDocuments(p.id))).toEqual({ "Draft 1": "screenplay", Story: "story", Characters: "story" });
   });
 
+  it("copies a new document once when two syncs of a project overlap", async () => {
+    const local = workspace();
+    const remote = workspace();
+    const sync = linker(remote);
+    const p = await local.createProject("Night Reel");
+    const remoteId = await syncProjectToAccount(local, sync, p);
+    await local.createDocument(p.id, "Draft 2");
+    await remote.createDocument(remoteId, "Notes", "story");
+
+    await Promise.all([reconcileProject(local, sync, p.id, remoteId), reconcileProject(local, sync, p.id, remoteId)]);
+    expect((await remote.listDocuments(remoteId)).map((d) => d.title).sort()).toEqual(["Draft 2", "Notes"]);
+    expect((await local.listDocuments(p.id)).map((d) => d.title).sort()).toEqual(["Draft 2", "Notes"]);
+  });
+
   it("adds a project from the account to this computer", async () => {
     const local = workspace();
     const remote = workspace();

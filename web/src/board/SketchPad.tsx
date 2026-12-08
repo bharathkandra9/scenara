@@ -76,6 +76,8 @@ export function SketchPad({ open, onOpenChange, base, title, onSave }: SketchPad
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [baseKind, setBaseKind] = useState<"none" | "png" | "jpeg">("none");
+  /** Asking whether to throw the drawing away, after Cancel, Close or Escape. */
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const history = useRef<{ strokes: Stroke[]; redo: Stroke[] }>({ strokes: [], redo: [] });
   const [, setVersion] = useState(0); // redraws the undo and redo buttons
   /** The line being drawn, and the pointer drawing it. */
@@ -91,6 +93,7 @@ export function SketchPad({ open, onOpenChange, base, title, onSave }: SketchPad
     setVersion((v) => v + 1);
     setError(undefined);
     setBaseKind("none");
+    setConfirmingDiscard(false);
     let cancelled = false;
     // The canvases mount with the dialog's content; wait a frame for them.
     const frame = requestAnimationFrame(() => {
@@ -238,13 +241,28 @@ export function SketchPad({ open, onOpenChange, base, title, onSave }: SketchPad
 
   const { strokes, redo } = history.current;
   const blank = strokes.length === 0 || strokes.at(-1)?.kind === "clear";
+  // Drawing over a picture that hasn't loaded (or can't) would save the
+  // page without it, replacing the frame's picture.
+  const baseMissing = base !== undefined && baseKind === "none";
+  const close = () => {
+    if (saving) return;
+    if (strokes.length > 0) setConfirmingDiscard(true);
+    else onOpenChange(false);
+  };
   return (
-    <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)} title={title} className="sketch-dialog"
-      footer={(
+    <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} title={title} className="sketch-dialog"
+      keepOpenOnOutsideClick
+      footer={confirmingDiscard ? (
+        <>
+          <p className="sketch-confirm" role="alert">Discard this drawing?</p>
+          <Button variant="ghost" onClick={() => setConfirmingDiscard(false)}>Keep drawing</Button>
+          <Button variant="danger" onClick={() => onOpenChange(false)}>Discard</Button>
+        </>
+      ) : (
         <>
           {error && <p className="sketch-error" role="alert">{error}</p>}
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-          <Button variant="primary" busy={saving} onClick={() => void save()}>Save frame</Button>
+          <Button variant="ghost" onClick={close} disabled={saving}>Cancel</Button>
+          <Button variant="primary" busy={saving} disabled={baseMissing} onClick={() => void save()}>Save frame</Button>
         </>
       )}>
       <div className="sketch">
