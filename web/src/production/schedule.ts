@@ -145,7 +145,7 @@ export function castNumbers(scenes: readonly SceneBreakdown[]): Map<string, numb
 
 /** The strip colour a scene takes: interior or exterior, by day or by night. */
 export function stripKind(scene: SceneBreakdown): "int-day" | "ext-day" | "int-night" | "ext-night" | "other" {
-  const night = /NIGHT|EVENING|DUSK|MIDNIGHT/.test(scene.time);
+  const night = /NIGHT|EVENING|DUSK|MIDNIGHT/.test(scene.lighting);
   if (scene.setting === "EXT") return night ? "ext-night" : "ext-day";
   if (scene.setting === "INT" || scene.setting === "INT/EXT") return night ? "int-night" : "int-day";
   return "other";

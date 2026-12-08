@@ -110,4 +110,15 @@ describe("the shooting schedule", () => {
     expect([...castNumbers(scenes)]).toEqual([["MAYA", 1], ["BEN", 2]]);
     expect(scenes.map(stripKind)).toEqual(["int-night", "ext-night", "ext-day"]);
   });
+
+  it("colours a continuous scene like the scene it follows", () => {
+    const doc = new Y.Doc();
+    writeScreenplay(doc, { elements: [
+      { type: "scene_heading", text: "EXT. OPEN SEA - NIGHT" },
+      { type: "scene_heading", text: "INT. LAMP ROOM - CONTINUOUS" },
+      { type: "scene_heading", text: "INT. COTTAGE - MORNING" },
+      { type: "scene_heading", text: "INT. COTTAGE - LATER" },
+    ] });
+    expect(board(doc).scenes.map(stripKind)).toEqual(["ext-night", "int-night", "int-day", "int-day"]);
+  });
 });

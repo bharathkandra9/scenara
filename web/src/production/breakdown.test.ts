@@ -90,9 +90,9 @@ describe("scene breakdowns", () => {
     const elements = ydocToScreenplay(doc).elements;
     const scenes = sceneBreakdowns(elements, readTags(doc), paginate(rules, elements), rules.page.linesPerPage);
     expect(scenes.map(({ tags: _, ...s }) => s)).toEqual([
-      { number: "1", heading: "INT. PROJECTION BOOTH - NIGHT", element: 0, setting: "INT", location: "PROJECTION BOOTH", time: "NIGHT",
+      { number: "1", heading: "INT. PROJECTION BOOTH - NIGHT", element: 0, setting: "INT", location: "PROJECTION BOOTH", set: "PROJECTION BOOTH", time: "NIGHT", lighting: "NIGHT",
         page: 1, eighths: 1, cast: ["MAYA"], items: { props: ["old reel", "fire extinguisher"] } },
-      { number: "2", heading: "EXT. STREET - NIGHT", element: 4, setting: "EXT", location: "STREET", time: "NIGHT",
+      { number: "2", heading: "EXT. STREET - NIGHT", element: 4, setting: "EXT", location: "STREET", set: "STREET", time: "NIGHT", lighting: "NIGHT",
         page: 1, eighths: 1, cast: ["BEN"], items: { vehicles: ["motorbike"] } },
     ]);
     expect(breakdownElements(scenes)).toEqual({
@@ -118,10 +118,12 @@ describe("scene breakdowns", () => {
   });
 
   it("read headings as the statistics do", () => {
-    expect(parseHeading("INT./EXT. CAR - MOVING")).toEqual({ setting: "INT/EXT", location: "CAR", time: "MOVING" });
-    expect(parseHeading("I/E VAN – DAY")).toEqual({ setting: "INT/EXT", location: "VAN", time: "DAY" });
-    expect(parseHeading("est. city skyline")).toEqual({ setting: "EXT", location: "CITY SKYLINE", time: "" });
-    expect(parseHeading("FLASHBACK")).toEqual({ setting: "", location: "FLASHBACK", time: "" });
+    expect(parseHeading("INT./EXT. CAR - MOVING")).toEqual({ setting: "INT/EXT", location: "CAR", set: "CAR", time: "MOVING" });
+    expect(parseHeading("I/E VAN – DAY")).toEqual({ setting: "INT/EXT", location: "VAN", set: "VAN", time: "DAY" });
+    expect(parseHeading("est. city skyline")).toEqual({ setting: "EXT", location: "CITY SKYLINE", set: "CITY SKYLINE", time: "" });
+    expect(parseHeading("FLASHBACK")).toEqual({ setting: "", location: "FLASHBACK", set: "FLASHBACK", time: "" });
+    expect(parseHeading("INT. KEEPER'S COTTAGE - KITCHEN - MORNING")).toEqual({ setting: "INT", location: "KEEPER'S COTTAGE", set: "KEEPER'S COTTAGE - KITCHEN", time: "MORNING" });
+    expect(parseHeading("EXT. STREET - NIGHT - CONTINUOUS")).toMatchObject({ set: "STREET", time: "NIGHT" });
   });
 
   it("write lengths as a breakdown sheet does", () => {
